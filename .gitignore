@@ -29,3 +29,7 @@
 # stray files in repo root
 .RDataTmp*
 /resume.log
+
+# root-level notes and station species list
+/*.txt
+/Finca_Las_Piedras_*.xlsx
