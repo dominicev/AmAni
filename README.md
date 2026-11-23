@@ -10,14 +10,8 @@ Estimating Amazonian animal species richness and extinction/IUCN vulnerability f
 
 ### Big picture
 
-**Most identifications are to genus, not species. Do you need analyses at both levels?**
-A genus-level analysis could be valuable from a broad perspective. It may be added as an additional way of estimating total Amazonian richness.
-
-**Can this identify the highest-diversity areas in the region, e.g. to produce a ranked conservation list?**
-No. Any high-diversity areas the model identifies simply correspond to high-diversity *plant* habitats. Whatever sites or regions have the highest plant diversity/endemism are the same areas the predictions will highlight. This is a built-in assumption of the models.
-
-**Has the model been validated by withholding regions or river basins, or by estimating richness for small, well-inventoried regions?**
-Not yet, but it is a good idea and feasible with some effort. If there is an area where the total diversity of an animal group is well established, it can be used for validation.
+**Why use plants to predict biodiversity patterns for organisms that don't interact directly with plants?**
+Biodiversity patterns of all organisms should correlate at large spatial scales. Organisms that interact should correlate more strongly, and well-sampled organisms make the shape of the correlation easier to identify. Plants come closest to meeting both criteria for all animals. Using "all animals minus one" to predict the missing group is another option, but is not planned in the near future.
 
 **How are regional disappearance, global extinction, and simulated threat categories distinguished? Which IUCN criteria, time windows, and habitat-loss assumptions are used?**
 IUCN categories are evaluated **only on simulated data**. No information from real Red List or IUCN-assessed species is used, only the IUCN criteria applied to simulated species.
@@ -27,8 +21,14 @@ IUCN categories are evaluated **only on simulated data**. No information from re
 - Assumptions: (a) 100% of animals are lost from any deforested area; (b) all animals are equally affected; (c) all deforestation is equivalent; (d) no area is more or less likely to be deforested.
 - These assumptions likely *overestimate* extinction (especially (d)). At large scale, however, the estimate is expected to be an *underestimate*, since all pressures combined (invasive species, climate change, light pollution, etc.) would drive more extinction than deforestation alone. The aim is a conservative estimate.
 
-**Why use plants to predict biodiversity patterns for organisms that don't interact directly with plants?**
-Biodiversity patterns of all organisms should correlate at large spatial scales. Organisms that interact should correlate more strongly, and well-sampled organisms make the shape of the correlation easier to identify. Plants come closest to meeting both criteria for all animals. Using "all animals minus one" to predict the missing group is another option, but is not planned in the near future.
+**Most identifications are to genus, not species. Do you need analyses at both levels?**
+A genus-level analysis could be valuable from a broad perspective. It may be added as an additional way of estimating total Amazonian richness.
+
+**Can this identify the highest-diversity areas in the region, e.g. to produce a ranked conservation list?**
+No. Any high-diversity areas the model identifies simply correspond to high-diversity *plant* habitats. Whatever sites or regions have the highest plant diversity/endemism are the same areas the predictions will highlight. This is a built-in assumption of the models.
+
+**Has the model been validated by withholding regions or river basins, or by estimating richness for small, well-inventoried regions?**
+Not yet, but it is a good idea and feasible with some effort. If there is an area where the total diversity of an animal group is well established, it can be used for validation.
 
 **Which organism can be used to ground-truth the model?**
 - **Butterflies**: hoped to combine endemism and strong sampling, but they are so diverse that they are not suitable.
