@@ -25,3 +25,7 @@
 *.RData
 *.rda
 /sim_output
+
+# stray files in repo root
+.RDataTmp*
+/resume.log

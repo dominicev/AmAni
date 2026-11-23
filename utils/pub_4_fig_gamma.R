@@ -47,6 +47,12 @@
          character(1), USE.NAMES = FALSE)
 }
 
+# Blend a colour towards black to "deepen" it (species analysed after filtering)
+.deepen <- function(col, amount = 0.2) {
+  vapply(col, \(cl) grDevices::colorRampPalette(c(cl, "black"))(101)[round(amount * 100) + 1],
+         character(1), USE.NAMES = FALSE)
+}
+
 # --- Organism set -------------------------------------------------------------------
 
 # Base organisms with no overlap (no combined/curated duplicates, no
@@ -151,6 +157,12 @@ apply_hymenoptera_ratios <- function(pub,
   row$observed_spp <- if (!is.na(other_obs)) other_obs else if (is.na(obs_h)) 0 else
     max(obs_h - sum(parts$observed_spp, na.rm = TRUE), 0)
 
+  # Same logic for pre-filter species (NA if neither source exists)
+  other_pre <- s$pre_species[match("Other_hymenoptera", s$organism)]
+  pre_h <- if (nrow(hym) == 1) hym$pre_species else NA_real_
+  row$pre_species <- if (!is.na(other_pre)) other_pre else if (is.na(pre_h)) NA_real_ else
+    max(pre_h - sum(parts$pre_species, na.rm = TRUE), 0)
+
   pub$summary <- dplyr::bind_rows(s, row)
   pub$hymenoptera_from_ratios <- TRUE
   # Taxon group / colour come from pub$organisms
@@ -181,8 +193,13 @@ apply_hymenoptera_ratios <- function(pub,
 
 # Square divided into one rectangle per organism, area proportional to
 # richness (`value_col`, e.g. "gamma_lower" or "surrogate_best"). Each
-# rectangle is split left/right: known (observed) richness on the left in
-# full taxon colour, predicted-unobserved on the right, dulled.
+# rectangle is split left to right into three strips:
+#   1. species analysed (post-filter observed_spp), deepened taxon colour
+#      (`deep_amount`)
+#   2. remaining species known before filtering (pre_species - analysed),
+#      full taxon colour
+#   3. predicted-unobserved (total - pre_species), dulled
+# The "known strip" below is strips 1 + 2 (all species known pre-filter).
 #   - organism name: vertical, along the left edge of the known strip
 #   - silhouette: pure white, at the far right of the known strip (opposite
 #     the name), tile height (capped at `sil_max_w` of the tile width), with
@@ -203,6 +220,7 @@ fig_gamma_treemap <- function(pub,
                               labels      = TRUE,
                               phylopics   = TRUE,
                               dull_amount = 0.6,
+                              deep_amount = 0.2,
                               sil_max_w   = 0.45,
                               width_mm    = PUB_SETTINGS$fig_width_double,
                               min_text_pt = 4,
@@ -225,8 +243,13 @@ fig_gamma_treemap <- function(pub,
     dplyr::filter(!is.na(total), total > 0) |>
     dplyr::arrange(dplyr::desc(total)) |>
     dplyr::mutate(observed = pmin(observed_spp, total),
-                  unobserved = total - observed,
-                  f_obs = observed / total,
+                  # Pre-filter known species; falls back to analysed when
+                  # missing (e.g. ratio-based Other Hymenoptera)
+                  pre_known = pmin(pmax(dplyr::coalesce(pre_species, observed),
+                                        observed), total),
+                  unobserved = total - pre_known,
+                  f_ana = observed / total,
+                  f_obs = pre_known / total,
                   uuid = unname(PHYLOPIC_UUIDS[ORGANISM_PHYLOPIC[organism]]))
   if (!phylopics) d$uuid <- NA_character_
 
@@ -241,10 +264,12 @@ fig_gamma_treemap <- function(pub,
     dplyr::bind_cols(.spiral_layout(d$total)) |>
     dplyr::mutate(
       tw = xmax - xmin, rh = ymax - ymin, mid_y = (ymin + ymax) / 2,
+      ax1 = xmin + tw * f_ana,                      # analysed | pre-filter border
       kx1 = xmin + tw * f_obs,                      # known | unobserved border
       kw = kx1 - xmin,
       label = paste0(organism, dplyr::if_else(starred, "*", "", missing = "")),
       fill_known = unname(AMANI_TAXON_COLS[taxon_group]),
+      fill_ana = .deepen(fill_known, deep_amount),
       fill_unobs = .dull(fill_known, dull_amount),
       # Vertical name: length fits the tile height, cap height fits the strip
       name_size = fit(pmin(0.9 * rh * width_mm / (0.6 * nchar(label)),
@@ -274,7 +299,10 @@ fig_gamma_treemap <- function(pub,
                           0.85 * (xmax - tx0) * width_mm / (0.55 * nchar(max_lab)))))
 
   tiles <- dplyr::bind_rows(
-    d |> dplyr::transmute(xmin, xmax = kx1, ymin, ymax, fill = fill_known),
+    d |> dplyr::filter(ax1 > xmin) |>
+      dplyr::transmute(xmin, xmax = ax1, ymin, ymax, fill = fill_ana),
+    d |> dplyr::filter(kx1 > ax1) |>
+      dplyr::transmute(xmin = ax1, xmax = kx1, ymin, ymax, fill = fill_known),
     d |> dplyr::filter(kx1 < xmax) |>
       dplyr::transmute(xmin = kx1, xmax, ymin, ymax, fill = fill_unobs))
 
