@@ -271,14 +271,19 @@ fig_iucn_stack <- function(pub, value_col = "gamma_lower", gap = 0.04,
                  "CR, Extinct\n(rescaled)", "Organisms in\ncategory",
                  "Organisms in\nall species")) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(0.01)) +
-    ggplot2::labs(x = NULL, y = NULL) +
+    ggplot2::labs(x = NULL, y = NULL,
+                  caption = paste0(
+                    "Counts are species in the simulated pools (total-model best richness estimate,\n",
+                    "surrogate + sampling extension), so they exceed the counts in (a), which apply the same\n",
+                    "% lost to the minimum and maximum richness estimates (Fig. 2).")) +
     theme_amani_pub() +
     ggplot2::theme(axis.text.y = ggplot2::element_blank(),
                    axis.ticks.y = ggplot2::element_blank(),
                    axis.title.y = ggplot2::element_blank(),
                    panel.grid.major = ggplot2::element_blank(),
                    panel.grid.minor = ggplot2::element_blank(),
-                   legend.position = "bottom")
+                   legend.position = "bottom",
+                   plot.caption = ggplot2::element_text(hjust = 0, size = 6))
 }
 
 
@@ -286,54 +291,83 @@ fig_iucn_stack <- function(pub, value_col = "gamma_lower", gap = 0.04,
 
 # Species lost per organism x model x scenario (Figure 2 organisms) with the
 # gamma richness it is expressed against and the taxon group.
-.extinction_loss_data <- function(pub, value_col = "gamma_lower") {
-  orgs <- fig3_organisms(pub, value_col)
+#
+# The simulations draw from a pool sized to the total-model best estimate
+# (`gamma_best` = surrogate + sampling extension), so raw `*_spp_lost` counts
+# are only meaningful as a proportion of that pool. The percentage is computed
+# against `gamma_best` (`gamma_pool`) and the counts are re-expressed against
+# the Figure 2 richness (`value_col`, default "gamma_lower"):
+#   count_reported = (count_simulated / gamma_pool) * gamma
+# Downstream panels divide the rescaled counts by `gamma`, recovering the
+# pool-based percentage.
+.extinction_loss_data <- function(pub, value_col = "gamma_lower",
+                                  orgs = fig3_organisms(pub, value_col)) {
   pub$extinction |>
     dplyr::filter(organism %in% orgs) |>
     dplyr::inner_join(
-      dplyr::select(pub$summary, organism, gamma = dplyr::all_of(value_col)),
+      dplyr::select(pub$summary, organism,
+                    gamma = dplyr::all_of(value_col),
+                    gamma_pool = gamma_best),
       by = "organism") |>
+    dplyr::mutate(dplyr::across(dplyr::ends_with("_spp_lost"),
+                                \(x) x / gamma_pool * gamma)) |>
     dplyr::left_join(dplyr::distinct(pub$organisms, organism, taxon_group),
                      by = "organism") |>
     dplyr::mutate(organism = factor(organism, levels = rev(organism_levels(pub))))
 }
 
 # a. Species lost for the headline model x scenario (PUB_SETTINGS$headline):
-# median (point), IQR (thick bar) and min-max across replicates (thin line),
-# as a count (log scale) and as % of gamma richness.
+# median (point), IQR (thick bar) and min-max across replicates (thin line).
+# Left: count, with two bars per organism, the pool-based % applied to the
+# minimum (`value_col`, Figure 2) and maximum (`upper_col`) richness
+# estimates. Right: % of the simulated pool (identical for both estimates).
 fig_species_lost <- function(pub, value_col = "gamma_lower",
+                             upper_col = "gamma_upper",
                              headline = PUB_SETTINGS$headline) {
-  d <- .extinction_loss_data(pub, value_col) |>
-    dplyr::filter(model == headline$model, scenario == headline$scenario)
+  orgs <- fig3_organisms(pub, value_col)
+  loss <- function(col) {
+    .extinction_loss_data(pub, col, orgs) |>
+      dplyr::filter(model == headline$model, scenario == headline$scenario)
+  }
+  d_pct <- loss(value_col)
+  d <- dplyr::bind_rows(
+    dplyr::mutate(d_pct, richness = "Minimum"),
+    dplyr::mutate(loss(upper_col), richness = "Maximum")) |>
+    dplyr::mutate(richness = factor(richness, levels = c("Minimum", "Maximum")),
+                  # Zero losses cannot sit on a log axis: counts are floored at 1
+                  dplyr::across(dplyr::ends_with("_spp_lost"), \(x) pmax(x, 1)))
 
-  # Zero losses cannot sit on a log axis: counts are floored at 1
-  d <- dplyr::mutate(d, dplyr::across(dplyr::ends_with("_spp_lost"),
-                                                \(x) pmax(x, 1)))
-  d_pct <- .extinction_loss_data(pub, value_col) |>
-    dplyr::filter(model == headline$model, scenario == headline$scenario)
-
-  panel <- function(d, scale, xlab, log = FALSE) {
-    ggplot2::ggplot(d, ggplot2::aes(y = organism, colour = taxon_group)) +
+  panel <- function(d, scale, xlab, log = FALSE, dodge = FALSE) {
+    pos <- if (dodge) ggplot2::position_dodge(width = 0.7) else "identity"
+    ggplot2::ggplot(d, ggplot2::aes(y = organism, colour = taxon_group,
+                                    group = if (dodge) richness else organism)) +
       ggplot2::geom_linerange(ggplot2::aes(xmin = min_spp_lost / scale,
                                            xmax = max_spp_lost / scale),
-                              linewidth = 0.3) +
+                              linewidth = 0.3, position = pos) +
       ggplot2::geom_linerange(ggplot2::aes(xmin = q25_spp_lost / scale,
                                            xmax = q75_spp_lost / scale),
-                              linewidth = 1.4) +
-      ggplot2::geom_point(ggplot2::aes(x = median_spp_lost / scale),
-                          shape = 21, fill = "white", size = 1.1, stroke = 0.4) +
+                              linewidth = 1.4, position = pos) +
+      (if (dodge)
+        ggplot2::geom_point(ggplot2::aes(x = median_spp_lost / scale, shape = richness),
+                            fill = "white", size = 1.1, stroke = 0.4, position = pos)
+       else
+        ggplot2::geom_point(ggplot2::aes(x = median_spp_lost / scale),
+                            shape = 21, fill = "white", size = 1.1, stroke = 0.4)) +
       scale_color_taxon(name = "Taxon group") +
       (if (log) ggplot2::scale_x_log10(labels = scales::comma)
        else ggplot2::scale_x_continuous(labels = scales::label_percent(scale = 1))) +
       ggplot2::labs(x = xlab, y = NULL) +
       theme_amani_pub()
   }
-  a1 <- panel(d, 1, "Count (log scale)", log = TRUE)
-  a2 <- panel(d_pct, d_pct$gamma / 100, "% of gamma richness") +
+  a1 <- panel(d, 1, "Count (log scale)", log = TRUE, dodge = TRUE) +
+    ggplot2::scale_shape_manual(values = c(Minimum = 21, Maximum = 24),
+                                name = "Richness estimate")
+  a2 <- panel(d_pct, d_pct$gamma / 100, "% of simulated species pool") +
     ggplot2::theme(axis.text.y = ggplot2::element_blank(),
-                   axis.ticks.y = ggplot2::element_blank())
+                   axis.ticks.y = ggplot2::element_blank()) +
+    ggplot2::guides(colour = "none")
   patchwork::wrap_plots(a1, a2, guides = "collect") &
-    ggplot2::theme(legend.position = "bottom")
+    ggplot2::theme(legend.position = "bottom", legend.box = "vertical")
 }
 
 # b. Sensitivity: % of gamma richness lost for every spatial model x
@@ -356,7 +390,7 @@ fig_extinction_sensitivity <- function(pub, value_col = "gamma_lower",
     ggplot2::scale_colour_viridis_d(option = PUB_SETTINGS$bright_palette,
                                     end = 0.8, name = "Spatial model") +
     ggplot2::scale_shape_manual(values = c(16, 17, 15, 18), name = "Scenario") +
-    ggplot2::labs(x = "Species lost (% of gamma richness, median)", y = NULL) +
+    ggplot2::labs(x = "Species lost (% of simulated pool, median)", y = NULL) +
     ggplot2::guides(colour = ggplot2::guide_legend(nrow = 1, order = 1),
                     shape = ggplot2::guide_legend(nrow = 2, order = 2)) +
     theme_amani_pub() +
