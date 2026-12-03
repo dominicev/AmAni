@@ -141,7 +141,6 @@ ORGANISM_PHYLOPIC <- c(
   `Odonata-combined`  = "Odonata",
   `Odonata-curated`   = "Odonata",
   Squamata            = "Squamata",       # Anolis
-  Squamates           = "Squamata",
   Termites            = "Isoptera",
   Tyrannidae          = "Tyrannidae"
 )
@@ -218,7 +217,6 @@ ORGANISM_TAXONOMY <- tibble::tribble(
   "Butterfl-curated",    "Lepidoptera",  "Holometabola",
   "Flies",               "Diptera",      "Holometabola",
   "Frogs",               "Anura",        "Amphibia",
-  "Squamates",           "Squamata",     "Reptilia",
   "Squamata",            "Squamata",     "Reptilia",
   "Antbirds",            "Passeriformes", "Aves",
   "Tyrannidae",          "Passeriformes", "Aves",

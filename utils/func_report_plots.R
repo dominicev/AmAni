@@ -162,6 +162,18 @@ use_raw_plant_completeness <- function(cfr,
   cfr
 }
 
+# Simulated species per grid cell (plotdata_simulated_richness_map.rds): the
+# "Simulated animal species" panel of the summarize_organism() compilation.
+# Also used by fig_combined_richness_map() so the two look identical.
+build_sim_richness_map <- function(sim_rich_map,
+                                   title = "Simulated animal species") {
+  ggplot(sim_rich_map) +
+    geom_sf(aes(fill = sim_richness), color = NA) +
+    scale_fill_viridis_c(option = "magma", direction = -1, na.value = "white",
+                         name = "Simulated\nrichness") +
+    theme_minimal() + labs(title = title)
+}
+
 # Seven maps: animal/plant completeness, richness, occurrences, plus the
 # plant-minus-animal completeness difference.
 build_cell_filter_map_panels <- function(cfr) {

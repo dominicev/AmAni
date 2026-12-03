@@ -26,6 +26,7 @@
 #   pub_4_fig_gamma*.R    publication figures: Figure 2 (gamma richness treemaps)
 #   pub_5_fig_extinction.R publication figures: Figure 3 (extinction and IUCN)
 #   pub_6_make_figures.R  make_publication_figures(): draws and saves all of them
+#   pub_7_summary_stats.R write_pub_summary_stats(): observed/predicted + IUCN % tables
 
 library(tidyverse)
 library(sf)
@@ -47,6 +48,7 @@ source("utils/pub_4_fig_gamma.R")
 source("utils/pub_4_fig_gamma_uncertainty.R")
 source("utils/pub_5_fig_extinction.R")
 source("utils/pub_6_make_figures.R")
+source("utils/pub_7_summary_stats.R")
 
 
 # =============================================================================
@@ -96,16 +98,32 @@ if (identical(Sys.getenv("AMANI_PUB_FIGS"), "1")) {
 if (identical(Sys.getenv("AMANI_PUB_FIGS"), "1")) {
   gamma_treemap_organisms(pub, value_col = "gamma_lower") |> print()
   fig_gamma_treemap(pub, value_col = "gamma_lower")
+
+  # Simulated species per grid cell summed across the Figure 2 organisms
+  # (Hymenoptera simulation scaled to Other Hymenoptera), styled like the
+  # "Simulated animal species" map in the per-organism compilation reports
+  combined_cells <- collect_combined_richness_cells(pub, value_col = "gamma_lower")
+  fig_combined_richness_map(combined_cells)
 }
 
 # --- Figure 3: Extinction and IUCN ---------------------------------------------
 # a. Species lost (median, IQR, range) as count and % of gamma  fig_species_lost()
 # b. Sensitivity across frequency scenarios and spatial models   fig_extinction_sensitivity()
-# c. IUCN composition ribbons, split by organism                 fig_iucn_stack()
+# c. IUCN composition rings, split by organism                   fig_iucn_rings()
 # Composite: fig_extinction(pub)
 
 if (identical(Sys.getenv("AMANI_PUB_FIGS"), "1")) {
   fig_extinction(pub)
+}
+
+# --- Summary statistics (text file) ------------------------------------------------
+# Observed (pre-filter) vs predicted richness (total, by taxon group, by
+# organism) and % of predicted species per IUCN category, insects vs
+# vertebrates and by organism. Printed and written to
+# output/publication_figures/summary_stats.txt.
+
+if (identical(Sys.getenv("AMANI_PUB_FIGS"), "1")) {
+  write_pub_summary_stats(pub, value_col = "gamma_lower")
 }
 
 # --- Build and save all publication figures -----------------------------------------

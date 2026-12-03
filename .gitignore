@@ -33,3 +33,7 @@
 # root-level notes and station species list
 /*.txt
 /Finca_Las_Piedras_*.xlsx
+
+# Local-only data archives and test outputs (2026-12-03)
+/2-ModellingAnimals/archive/ants_bees_pre_cleanGBIF_20261125/
+/output_plantFillTest/

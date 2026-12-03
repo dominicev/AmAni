@@ -393,6 +393,65 @@ run_animal_model("DungBeetles", clean = FALSE, redo = FALSE,
 print("=== Completed run_animal_model: DungBeetles ===")
 
 
+
+# --- DungBeetles (combined) ---
+check_status("dungb_combined")
+run_animal_model("dungb_combined", clean = FALSE, redo = FALSE,
+                 animalFilterType = "extraStrict",
+                 completenessMethod ="Chao1",
+                 min_completeness = 0.75,
+                 min_occurrences=20,
+                 min_richness=20,
+                 fill_plants = TRUE,
+                 useSamplingExtension=TRUE,
+                 gammaErrorType = "narrow",
+                 fill_animals = FALSE,
+                 fix_taxon_names = FALSE,
+                 simulateNCores=coresNow,
+                 simulate_ranges = "SkipUpper",
+                 fit_params = c("amplitude", "meanlog","sdlog" ),
+                 data_file = "data/dungb_curated/dungb_combined.csv")
+print("=== Completed run_animal_model: DungBeetles COMBINED ===")
+
+
+# --- DungBeetles (curated only) ---
+check_status("dungb_curated")
+run_animal_model("dungb_curated", clean = FALSE, redo = FALSE,
+                 animalFilterType = "extraStrict",
+                 completenessMethod ="Chao1",
+                 min_completeness = 0.65,
+                 min_occurrences=20,
+                 min_richness=20,
+                 fill_plants = TRUE,
+                 useSamplingExtension=TRUE,
+                 gammaErrorType = "narrow",
+                 fill_animals = FALSE,
+                 fix_taxon_names = FALSE,
+                 simulateNCores=coresNow,
+                 simulate_ranges = "SkipUpper",
+                 fit_params = c("amplitude", "meanlog","sdlog" ),
+                 data_file = "data/dungb_curated/dungb_curated_morphotypes.csv")
+print("=== Completed run_animal_model: DungBeetles curated with morphotypes ===")
+
+# --- DungBeetles (curated only - no morphotypes) ---
+check_status("dungb_curated2")
+run_animal_model("dungb_curated2", clean = FALSE, redo = FALSE,
+                 animalFilterType = "extraStrict",
+                 completenessMethod ="Chao1",
+                 min_completeness = 0.35,
+                 min_occurrences=20,
+                 min_richness=10,
+                 fill_plants = TRUE,
+                 useSamplingExtension=TRUE,
+                 gammaErrorType = "narrow",
+                 fill_animals = FALSE,
+                 fix_taxon_names = FALSE,
+                 simulateNCores=coresNow,
+                 simulate_ranges = "SkipUpper",
+                 fit_params = c("amplitude", "meanlog","sdlog" ),
+                 data_file = "data/dungb_curated/dungb_curated_no_morphotypes.csv")
+print("=== Completed run_animal_model: DungBeetles curated with morphotypes ===")
+
 # --- Hymenoptera (GBIF) ---
 check_status("hymenoptera")
 run_animal_model("hymenoptera", clean = FALSE, redo = FALSE,
@@ -550,6 +609,41 @@ print("=== Completed run_animal_model: mantodea ===")
 #                  data_file = "data/Miridae/0008207-260928105237408.zip")
 # print("=== Completed run_animal_model: miridae ===")
 
+# --- Arachnids (GBIF, zip) --- 
+check_status("arachnids")
+run_animal_model("arachnids", clean = TRUE, redo = FALSE,
+                 animalFilterType = "balanced",
+                 completenessMethod ="Chao1",
+                 min_completeness = 0.55,
+                 min_richness = 50,
+                 min_occurrences = 100,
+                 fill_plants = TRUE,
+                 useSamplingExtension=TRUE,
+                 gammaErrorType = "narrow",
+                 fill_animals = FALSE,
+                 fix_taxon_names = TRUE,
+                 simulateNCores=coresNow,
+                 disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
+                 fit_params = c("amplitude", "meanlog","sdlog" ),
+                 data_file = "data/arachnids/0013117-261118162104854.zip")
+print("=== Completed run_animal_model: Arachnids ===")
+
+# --- Orthoptera (GBIF, zip) --- 
+check_status("Orthoptera")
+run_animal_model("Orthoptera", clean = TRUE, redo = FALSE,
+                 animalFilterType = "balanced",
+                 completenessMethod ="Chao1",
+                 min_completeness = 0.5,
+                 fill_plants = TRUE,
+                 useSamplingExtension=TRUE,
+                 gammaErrorType = "narrow",
+                 fill_animals = FALSE,
+                 fix_taxon_names = TRUE,
+                 simulateNCores=coresNow,
+                 disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
+                 fit_params = c("amplitude", "meanlog","sdlog" ),
+                 data_file = "data/Orthoptera/0013192-261118162104854.zip")
+print("=== Completed run_animal_model: Orthoptera ===")
 
 # # --- Ants curated (GBIF, zip) ---
 # check_status("ants_curated")
@@ -570,13 +664,25 @@ print("=== Completed run_animal_model: mantodea ===")
 #                  data_file = "data/ants_curated/dbFG_JeromeOrivel.csv")
 # print("=== Completed run_animal_model: ants ===")
 
+### TODO (2026-11-25): RERUN ants_combined and bees_combined.
+### The GBIF TAXREF "ICOM" territory checklists (PatriNat/INPN) put every species
+### reported for French Guiana on one point near Saul (3.92, -53.24): ~670 ant
+### and ~225 bee species in a single grid cell (the ant richness outlier).
+### data/ants_curated/curating data.R and data/bees_curated/curating data.R now pass
+### their GBIF records through clean_gbif() (same filters as the other GBIF datasets;
+### the 10 km uncertainty filter removes these). Both CSVs were regenerated 2026-11-25:
+### GBIF ant records 234,560 -> 82,635 and bee records 340,754 -> 72,821, mostly from
+### clean_gbif() removing exact species-location duplicates. Previous CSVs are in
+### archive/ants_bees_pre_cleanGBIF_20261125/. Still to do:
+###   1. Re-run run_animal_model() for ants_combined and bees_combined below.
+###   2. Re-run run_extinction_model() and summarize_organism() for both.
 # --- Ants combined (GBIF, zip) ---
 check_status("ants_combined")
 run_animal_model("ants_combined", clean = FALSE, redo = FALSE,
-                 animalFilterType = "strict",
+                 animalFilterType = "extraStrict", # 2026-12-03: was "strict"; extraStrict applies the filter even if < 30 cells remain
                  completenessMethod ="Chao1",
                  min_completeness = 0.7,
-                 min_richness = 80,
+                 min_richness = 75, # 2026-12-03: was 80
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
@@ -737,7 +843,7 @@ print("=== Completed run_animal_model: finches ===")
 
 
 
-# --- Squamates (squamates) ---
+# --- Squamata (squamata) ---
 check_status("squamata")
 run_animal_model("squamata", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
@@ -815,7 +921,13 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 run_extinction_model("squamata")
 run_extinction_model("flies")
 
-gg wp# --- Free memory between organisms ---
+run_extinction_model("arachnids")
+run_extinction_model("Orthoptera")
+run_extinction_model("dungb_combined")
+run_extinction_model("dungb_curated")
+run_extinction_model("dungb_curated2")
+
+# --- Free memory between organisms ---
 rm(list = ls())          # wipes the global env, incl. run_animal_model and coresNow
 gc(full = TRUE)          # return the memory to the OS
 source("AmAni.manager.R")  # reload the pipeline functions (rm removed them)
@@ -830,7 +942,9 @@ extinction_model_organisms <- c(
   "butterfl-curated", "odonata", "odonata-combined", "odonata-curated",
   "hemiptera", "moths", "butterflies", "beetles", "DungBeetles",
   "hymenoptera", "bees_combined", "flies", "frogs", "tyrannidae", "antbirds",
-  "finches", "mammals", "cockroaches", "squamata", "termites", "Mantodea"
+  "finches", "mammals", "cockroaches", "squamata", "termites", "Mantodea",
+  "arachnids", "Orthoptera",
+  "dungb_combined", "dungb_curated", "dungb_curated2"
 )
 
 for (organism in extinction_model_organisms) {
@@ -889,15 +1003,6 @@ for (organism in extinction_model_organisms) {
 # =============================================================================
 source("AmAni.summarize.R")
 
-# Full cross-organism summary
-summarize_all()
-
-
-# Group summaries (insects only, vertebrates only, etc.)
-summarize_all(results_name = "insects", group = "insects")
-summarize_all(results_name = "vertebrates",group = "vertebrates")
-summarize_all(results_name = "comparisons",group = "comparisons")
-summarize_all(include = c("butterflies", "butterfl-curated", "odonata", "odonata-curated", "odonata-combined"))
 
 # 
 # hyperdiverse group summaries
@@ -944,6 +1049,11 @@ summarize_organism("antbirds")
 summarize_organism("finches")
 summarize_organism("mammals")
 summarize_organism("squamata")
+summarize_organism("arachnids")
+summarize_organism("Orthoptera")
+summarize_organism("dungb_combined")
+summarize_organism("dungb_curated")
+summarize_organism("dungb_curated2")
 # Publication figures (Figures 1-3): PDF + PNG in output/publication_figures/
 make_publication_figures()
 # make_publication_figures(figures = "fig3")   # just one figure
@@ -952,6 +1062,17 @@ make_publication_figures()
  plot_spatial_extent_overlap()
 # plot_spatial_extent_overlap(group = "insects")
 
+ # Full cross-organism summary
+ summarize_all()
+ 
+ 
+ # Group summaries (insects only, vertebrates only, etc.)
+ summarize_all(results_name = "insects", group = "insects")
+ summarize_all(results_name = "vertebrates",group = "vertebrates")
+ summarize_all(results_name = "comparisons",group = "comparisons")
+ summarize_all(include = c("butterflies", "butterfl-curated", "odonata", "odonata-curated", "odonata-combined"))
+ 
+ 
 # Workflow compilation diagram
 # compile_workflow_diagram("butterflies")
 # compile_workflow_diagram("cockroaches")

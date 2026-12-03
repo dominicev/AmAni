@@ -69,3 +69,4 @@ markers (`agg.`, `group`, `complex`, `?`, `×`, etc.) and does not match trailin
 | `max_uncertainty_m` | 10000 | Coordinate uncertainty ceiling (metres); NA records kept |
 | `min_year` | 1800 | Earliest plausible collection year |
 | `verbose` | TRUE | Print per-filter record counts |
+| `families` | NULL | Optional character vector; keep only these families before filtering (requires `output_file`). Used by the ant and bee curation scripts on the Hymenoptera download |

@@ -33,9 +33,9 @@ ORGANISM_GROUPS <- list(
                   "bees", "flies", "DungBeetles"),
   comparisons = c("butterflies", "butterfl-curated", "odonata", "odonata-curated", "odonata-combined"),
   vertebrates = c("antbirds", "finches", "frogs", "mammals", "tyrannidae",
-                  "squamates", "squamata"),
+                  "squamata"),
   birds       = c("antbirds", "finches", "tyrannidae"),
-  herps       = c("frogs", "squamates", "squamata")
+  herps       = c("frogs", "squamata")
 )
 
 # --- File / text-report helpers ---------------------------------------------------

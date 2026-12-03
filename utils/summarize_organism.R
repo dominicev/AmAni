@@ -346,10 +346,7 @@ summarize_organism <- function(organism, output_dir = NULL) {
 
   # --- Simulated species richness ---
   if (has_rows(sim_rich_map)) {
-    panels$sim_richness_map <- ggplot(sim_rich_map) +
-      geom_sf(aes(fill = sim_richness), color = NA) +
-      scale_fill_viridis_c(option = "magma", direction = -1, na.value = "white", name = "Simulated\nrichness") +
-      theme_minimal() + labs(title = "Simulated animal species")
+    panels$sim_richness_map <- build_sim_richness_map(sim_rich_map)
   }
 
   # --- Spatial extent overlap (single organism) ---

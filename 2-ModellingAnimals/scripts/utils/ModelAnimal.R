@@ -315,7 +315,7 @@ modelAnimal<-function(
             round(outlier_cutoff), "): ", length(super_diverse_ids), " cells")
     message("    True outliers dropped (spp > ", round(outlier_cutoff),
             "): ", length(true_outlier_ids), " cells")
-    if (length(keep_cells) < 30) {
+    if (filter_type != "extraStrict" && length(keep_cells) < 30) {
       message("    *** FILTER SKIPPED — only ", length(keep_cells),
               " cells would remain (minimum 30 required) ***")
       message("    Grid cells: ", n_before, " (unchanged)")

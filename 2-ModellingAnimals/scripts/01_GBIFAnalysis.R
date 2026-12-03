@@ -120,7 +120,7 @@ if (n_bad_coords > 0) {
 
 # Basic filters
 gbif_clean <- gbif_raw[
-  occurrenceStatus == "PRESENT" &
+  occurrenceStatus %in% c("PRESENT", "DETECTED") &   # GBIF renamed PRESENT -> DETECTED in late 2026
     !is.na(decimalLatitude) &
     !is.na(decimalLongitude) &
     species != ""

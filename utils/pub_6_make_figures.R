@@ -65,13 +65,23 @@ make_publication_figures <- function(include = PUB_SETTINGS$include,
         height = w)
   build("fig2_gamma_uncertainty_treemap", "fig2",
         fig_gamma_uncertainty_treemap(pub, organism_col = value_col), height = w)
+  build("fig2_combined_richness_map", "fig2",
+        fig_combined_richness_map(collect_combined_richness_cells(pub, value_col)),
+        height = 0.8 * w)
 
   # --- Figure 3: extinction and IUCN ----------------------------------------------
-  build("fig3_extinction", "fig3", fig_extinction(pub, value_col), height = 175)
+  build("fig3_extinction", "fig3", fig_extinction(pub, value_col), height = 225)
   build("fig3a_species_lost", "fig3", fig_species_lost(pub, value_col), height = 90)
   build("fig3b_extinction_sensitivity", "fig3",
         fig_extinction_sensitivity(pub, value_col), height = 90)
-  build("fig3c_iucn_ribbons", "fig3", fig_iucn_stack(pub, value_col), height = 80)
+  build("fig3c_iucn_rings", "fig3", fig_iucn_rings(pub, value_col), height = 120)
+
+  # --- Summary statistics (text file) ----------------------------------------------
+  results[["summary_stats.txt"]] <- tryCatch({
+    write_pub_summary_stats(pub, value_col = value_col,
+                            file = file.path(dir, "summary_stats.txt"))
+    "ok"
+  }, error = function(e) paste("FAILED:", conditionMessage(e)))
 
   out <- tibble::tibble(figure = names(results), status = unlist(results))
   message("Publication figures written to ", normalizePath(dir))

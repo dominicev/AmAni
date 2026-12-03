@@ -350,6 +350,70 @@ collect_cell_distributions <- function(output_dir = PUB_SETTINGS$output_dir) {
     bind_rows()
 }
 
+# Simulated species per grid cell (plotdata_simulated_richness_map.rds)
+# summed across the Figure 2 organisms (gamma_treemap_organisms()). The
+# Figure 2 set has no taxonomic overlap, so the sum is each cell's total
+# simulated richness; cells missing from an organism's map contribute 0.
+# In ratio mode (`hymenoptera_ratios` non-NULL), "Other Hymenoptera" uses the
+# `hymenoptera_sim` dataset's simulation with every cell multiplied by
+#   Other Hymenoptera value / that dataset's value   (both in `value_col`),
+# so its total is scaled to the ratio-based Other Hymenoptera estimate.
+# Returns an sf with grid_id, sim_richness, n_organisms; the per-organism
+# scale factors are attached as attr(, "scale_factors").
+collect_combined_richness_cells <- function(pub,
+                                            value_col = "gamma_lower",
+                                            output_dir = PUB_SETTINGS$output_dir,
+                                            hymenoptera_ratios = PUB_SETTINGS$hymenoptera_ratios,
+                                            hymenoptera_sim = "Hymenoptera") {
+  if (!is.null(hymenoptera_ratios))
+    pub <- apply_hymenoptera_ratios(pub, hymenoptera_ratios, value_col)
+  val <- function(org) pub$summary[[value_col]][match(org, pub$summary$organism)]
+
+  orgs <- tibble::tibble(organism = gamma_treemap_organisms(pub, value_col)$organism) |>
+    dplyr::mutate(
+      source = dplyr::if_else(organism == HYMENOPTERA_OTHER, hymenoptera_sim, organism),
+      scale  = dplyr::if_else(organism == HYMENOPTERA_OTHER,
+                              val(HYMENOPTERA_OTHER) / val(hymenoptera_sim), 1),
+      organism_dir = pub$organisms$organism_dir[match(source, pub$organisms$organism)])
+  if (anyNA(orgs$organism_dir) || anyNA(orgs$scale))
+    warning("Skipped (no output directory or no ", value_col, "): ",
+            paste(orgs$organism[is.na(orgs$organism_dir) | is.na(orgs$scale)],
+                  collapse = ", "), call. = FALSE)
+  orgs <- dplyr::filter(orgs, !is.na(organism_dir), !is.na(scale))
+
+  cells <- purrr::pmap(orgs, \(organism, source, scale, organism_dir) {
+    f <- file.path(output_dir, organism_dir, "animal_model", "plot_data",
+                   "plotdata_simulated_richness_map.rds")
+    if (!file.exists(f)) {
+      warning(organism, ": no plotdata_simulated_richness_map.rds; skipped",
+              call. = FALSE)
+      return(NULL)
+    }
+    readRDS(f) |>
+      dplyr::select(grid_id, sim_richness) |>
+      dplyr::mutate(sim_richness = sim_richness * scale, organism = organism)
+  }) |>
+    purrr::compact()
+
+  crs <- sf::st_crs(cells[[1]])
+  stopifnot(all(vapply(cells, \(x) sf::st_crs(x) == crs, logical(1))))
+  cells <- dplyr::bind_rows(cells)
+
+  # Summing on the attribute table avoids unioning geometries per cell
+  totals <- cells |>
+    sf::st_drop_geometry() |>
+    dplyr::group_by(grid_id) |>
+    dplyr::summarise(sim_richness = sum(sim_richness, na.rm = TRUE),
+                     n_organisms = dplyr::n_distinct(organism),
+                     .groups = "drop")
+  out <- cells |>
+    dplyr::distinct(grid_id, .keep_all = TRUE) |>
+    dplyr::select(grid_id) |>
+    dplyr::inner_join(totals, by = "grid_id")
+  attr(out, "scale_factors") <- dplyr::select(orgs, organism, source, scale)
+  out
+}
+
 # Per-cell Chao1 completeness (and completeness-weighted richness) from the
 # RAW filtered plant counts. The plant_completeness stored in the cell-filter
 # reports is computed from the FILLED plant data (when fill_plants = TRUE),

@@ -7,6 +7,8 @@
 #   fig_gamma_treemap()        square divided into one rectangle per organism
 #                              (area ~ richness), split observed vs unobserved
 #   .spiral_layout()           clockwise spiral slice layout used by the treemap
+#   fig_combined_richness_map() observed richness per grid cell summed over the
+#                              Figure 2 organisms (collect_combined_richness_cells())
 
 # Clockwise spiral slicing of the rectangle [x0, x0 + w] x [y0, y0 + h]:
 # item 1 takes a full-width strip along the top, item 2 a strip down the
@@ -41,18 +43,6 @@
   out
 }
 
-# Blend a colour towards light grey to "dull" it for unobserved richness
-.dull <- function(col, amount = 0.6) {
-  vapply(col, \(cl) grDevices::colorRampPalette(c(cl, "grey85"))(101)[round(amount * 100) + 1],
-         character(1), USE.NAMES = FALSE)
-}
-
-# Blend a colour towards black to "deepen" it (species analysed after filtering)
-.deepen <- function(col, amount = 0.2) {
-  vapply(col, \(cl) grDevices::colorRampPalette(c(cl, "black"))(101)[round(amount * 100) + 1],
-         character(1), USE.NAMES = FALSE)
-}
-
 # --- Organism set -------------------------------------------------------------------
 
 # Base organisms with no overlap (no combined/curated duplicates, no
@@ -64,7 +54,7 @@
 GAMMA_TREEMAP_BASE <- c(
   "Flies", "Hemiptera", "Odonata-curated", "Mantodea", "Termites",
   "Cockroaches.Curated", "Moths", "Butterfl-curated",
-  "Frogs", "Mammals", "Squamates", "Antbirds", "Tyrannidae", "Finches")
+  "Frogs", "Mammals", "Squamata", "Antbirds", "Tyrannidae", "Finches")
 
 # Ant and bee datasets: drawn as their own tiles and, in ratio mode, the
 # basis for "Other Hymenoptera" (see apply_hymenoptera_ratios()).
@@ -121,7 +111,10 @@ gamma_treemap_organisms <- function(pub, value_col = "gamma_lower") {
 # from the Other_hymenoptera dataset if present; otherwise Hymenoptera-dataset
 # observed minus observed ants and bees (floored at 0; 0 if neither exists).
 # Returns `pub` with an "Other Hymenoptera" row added to pub$summary and
-# pub$organisms, and pub$hymenoptera_from_ratios = TRUE.
+# pub$organisms, Hymenoptera-dataset extinction / IUCN rows scaled by
+# Other Hymenoptera / Hymenoptera (`value_col`) added to pub$extinction and
+# pub$iucn, pub$hymenoptera_scale = that factor, and
+# pub$hymenoptera_from_ratios = TRUE.
 HYMENOPTERA_OTHER <- "Other Hymenoptera"
 
 apply_hymenoptera_ratios <- function(pub,
@@ -163,6 +156,38 @@ apply_hymenoptera_ratios <- function(pub,
   row$pre_species <- if (!is.na(other_pre)) other_pre else if (is.na(pre_h)) NA_real_ else
     max(pre_h - sum(parts$pre_species, na.rm = TRUE), 0)
 
+  # Extinction and IUCN results: the Hymenoptera dataset's simulation
+  # multiplied by Other Hymenoptera / Hymenoptera (in `value_col`), the same
+  # factor used for the combined richness map. The pool size (gamma_best) is
+  # scaled by the same factor, so % lost stays the Hymenoptera dataset's.
+  pub$extinction <- pub$extinction[pub$extinction$organism != HYMENOPTERA_OTHER, ]
+  pub$iucn <- pub$iucn[pub$iucn$organism != HYMENOPTERA_OTHER, ]
+  hym_scale <- if (nrow(hym) == 1) row[[value_col]] / hym[[value_col]] else NA_real_
+  if (is.na(hym_scale)) {
+    warning("No Hymenoptera ", value_col, "; Other Hymenoptera has no extinction ",
+            "or IUCN results", call. = FALSE)
+  } else {
+    if (!"gamma_best" %in% c(value_col, range_cols))
+      row$gamma_best <- hym$gamma_best * hym_scale
+    other <- function(d) dplyr::mutate(d, organism = HYMENOPTERA_OTHER,
+                                       organism_dir = HYMENOPTERA_OTHER)
+    if (!is.null(pub$extinction))
+      pub$extinction <- dplyr::bind_rows(pub$extinction,
+        pub$extinction |>
+          dplyr::filter(organism == "Hymenoptera") |>
+          dplyr::mutate(dplyr::across(dplyr::ends_with("_spp_lost"), \(x) x * hym_scale),
+                        # population losses aren't scaled; blanked so they aren't misused
+                        dplyr::across(dplyr::ends_with("_pop_lost"), \(x) NA_real_)) |>
+          other())
+    if (!is.null(pub$iucn))
+      pub$iucn <- dplyr::bind_rows(pub$iucn,
+        pub$iucn |>
+          dplyr::filter(organism == "Hymenoptera") |>
+          dplyr::mutate(count = count * hym_scale) |>
+          other())
+  }
+  pub$hymenoptera_scale <- hym_scale
+
   pub$summary <- dplyr::bind_rows(s, row)
   pub$hymenoptera_from_ratios <- TRUE
   # Taxon group / colour come from pub$organisms
@@ -175,6 +200,19 @@ apply_hymenoptera_ratios <- function(pub,
 }
 
 # --- Treemap ------------------------------------------------------------------------
+
+# Strip colours for fig_gamma_treemap(). "Analysed" is the post-filter
+# species (original taxon colour), "known" the extra species known before
+# filtering, "predicted" the unobserved (predicted) richness. Edit these to
+# retint the figure; all three are indexed by taxon_group.
+TREEMAP_COLS <- list(
+  analysed  = c(Vertebrates   = "#0072B2",   # same as AMANI_TAXON_COLS
+                Invertebrates = "#E69F00"),
+  known     = c(Vertebrates   = "#56B4E9",   # solid-yellow analog for vertebrates
+                Invertebrates = "#FFC543"),  # solid yellow
+  predicted = c(Vertebrates   = "#B5DEF5",   # dulled versions of the known
+                Invertebrates = "#DEC182")   # colours
+)
 
 # Width / height of each PhyloPic silhouette, cached per session so repeated
 # renders don't refetch. Falls back to 1 if an image can't be fetched.
@@ -194,11 +232,11 @@ apply_hymenoptera_ratios <- function(pub,
 # Square divided into one rectangle per organism, area proportional to
 # richness (`value_col`, e.g. "gamma_lower" or "surrogate_best"). Each
 # rectangle is split left to right into three strips:
-#   1. species analysed (post-filter observed_spp), deepened taxon colour
+#   1. species analysed (post-filter observed_spp), TREEMAP_COLS$analysed
 #      (`deep_amount`)
 #   2. remaining species known before filtering (pre_species - analysed),
-#      full taxon colour
-#   3. predicted-unobserved (total - pre_species), dulled
+#      TREEMAP_COLS$known
+#   3. predicted-unobserved (total - pre_species), TREEMAP_COLS$predicted
 # The "known strip" below is strips 1 + 2 (all species known pre-filter).
 #   - organism name: vertical, along the left edge of the known strip
 #   - silhouette: pure white, at the far right of the known strip (opposite
@@ -219,8 +257,6 @@ fig_gamma_treemap <- function(pub,
                               organisms   = NULL,
                               labels      = TRUE,
                               phylopics   = TRUE,
-                              dull_amount = 0.6,
-                              deep_amount = 0.2,
                               sil_max_w   = 0.45,
                               width_mm    = PUB_SETTINGS$fig_width_double,
                               min_text_pt = 4,
@@ -268,9 +304,9 @@ fig_gamma_treemap <- function(pub,
       kx1 = xmin + tw * f_obs,                      # known | unobserved border
       kw = kx1 - xmin,
       label = paste0(organism, dplyr::if_else(starred, "*", "", missing = "")),
-      fill_known = unname(AMANI_TAXON_COLS[taxon_group]),
-      fill_ana = .deepen(fill_known, deep_amount),
-      fill_unobs = .dull(fill_known, dull_amount),
+      fill_ana = unname(TREEMAP_COLS$analysed[taxon_group]),
+      fill_known = unname(TREEMAP_COLS$known[taxon_group]),
+      fill_unobs = unname(TREEMAP_COLS$predicted[taxon_group]),
       # Vertical name: length fits the tile height, cap height fits the strip
       name_size = fit(pmin(0.9 * rh * width_mm / (0.6 * nchar(label)),
                            0.6 * kw * width_mm)),
@@ -349,3 +385,13 @@ fig_gamma_treemap <- function(pub,
                 fill = NA, colour = "white", linewidth = 0.5)
 }
 
+# --- Combined richness map ------------------------------------------------------------
+
+# Single map of simulated species per grid cell summed across all Figure 2
+# organisms (Other Hymenoptera scaled, see collect_combined_richness_cells()),
+# drawn with the same builder as the "Simulated animal species" map in the
+# per-organism compilation reports (build_sim_richness_map()).
+fig_combined_richness_map <- function(cells,
+                                      title = "Simulated animal species: all organisms") {
+  build_sim_richness_map(cells, title = title)
+}

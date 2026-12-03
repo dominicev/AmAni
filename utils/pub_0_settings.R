@@ -28,14 +28,17 @@ PUB_SETTINGS <- list(
   # Fig 2 shows Hymenoptera as ants (Ants_combined), bees (Bees_combined) and
   # "Other Hymenoptera", where
   # Other = (ants + bees) * parasitoid / non-parasitic species. The ratio is
-  # the mean over the three paired estimates below (ratios ~13.8-14.2, mean 14.05).
+  # the mean over the three paired estimates below (ratios ~6.7-17.9, mean 12.68).
   # Source: Forbes AA, Bagley RK, Beer MA, Hippee AC, Widmayer HA (2018)
   # Quantifying the unquantifiable: why Hymenoptera, not Coleoptera, is the
   # most speciose animal order. BMC Ecology 18:21. doi:10.1186/s12898-018-0176-x
-  # Estimated species richness; element i of each vector is the same estimate.
+  # Table 2: `parasitoid` is the "Total parasitoid Hymenoptera" row (high P:H,
+  # low P:H, half of lowest P:H); `nonparasitic` is the ~62,000 described
+  # non-parasitoid Hymenoptera, the same in all three columns. The ratio is
+  # derived here, not reported in the paper.
   # Set to NULL to use the modelled Hymenoptera instead.
   hymenoptera_ratios = list(
-    nonparasitic = c(79980, 58900, 29450),
+    nonparasitic = c(62000, 62000, 62000),
     parasitoid   = c(1107487, 833590, 416795),
     source       = "Forbes et al. 2018, BMC Ecology 18:21"
   ),

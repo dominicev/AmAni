@@ -73,6 +73,22 @@ if ("coordinateUncertaintyInMeters" %in% names(data)) {
           " (", n_before - nrow(data), " removed)")
 }
 
+### TODO (2026-12-03): add the country/province centroid filter here too.
+### The animal cleaner (2-ModellingAnimals/scripts/00_cleanGBIF.R, filter 5b) now
+### drops records within 1 km of a country or province/state centroid using
+### CoordinateCleaner::cc_cen(). Records georeferenced only to a country or state
+### often have a blank coordinateUncertaintyInMeters, so the uncertainty filter
+### above keeps them, and they stack many species into one grid cell. Suggested
+### code (after the missing-coordinate filter below, before the duplicate filter):
+###   passes <- CoordinateCleaner::cc_cen(as.data.frame(data[, .(scientificName, decimalLongitude, decimalLatitude)]),
+###                                       lon = "decimalLongitude", lat = "decimalLatitude",
+###                                       species = "scientificName", buffer = 1000, geod = TRUE,
+###                                       test = "both", value = "flagged", verbose = FALSE)
+###   data <- data[passes]
+### Adding it means re-running Stage 0 and everything downstream (plant filtering,
+### range filling, and then every animal and extinction model), so plan it as a
+### full rerun.
+
 # Remove records with missing coordinates
 n_before <- nrow(data)
 data <- data[!is.na(decimalLatitude) & !is.na(decimalLongitude)]
