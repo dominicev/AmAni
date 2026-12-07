@@ -230,9 +230,13 @@ clean_gbif <- function(
   # 8. Remove cultivated / introduced / managed records
   #    Only applied when the field is present and non-empty; NA / blank records
   #    (the vast majority for invertebrates) are kept.
+  #    GBIF writes interpreted values in camelCase ("introduced",
+  #    "introducedAssistedColonisation"), so compare case-insensitively.
+  #    MANAGED / CULTIVATED / INVASIVE are legacy values kept for older downloads.
   if ("establishmentMeans" %in% names(dt)) {
-    remove_means <- c("MANAGED", "CULTIVATED", "INTRODUCED", "INVASIVE")
-    dt <- dt[!(establishmentMeans %in% remove_means)]
+    remove_means <- c("MANAGED", "CULTIVATED", "INTRODUCED", "INVASIVE",
+                      "INTRODUCEDASSISTEDCOLONISATION")
+    dt <- dt[!(toupper(establishmentMeans) %in% remove_means)]
     dt <- filter_log(dt, "remove cultivated/introduced (establishmentMeans)")
   }
   

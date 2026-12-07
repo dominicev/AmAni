@@ -3,7 +3,7 @@
 #                  data_file = sub("^.*?data/", "data/", full_path),
 #                  useSamplingExtension = TRUE, #adds the linear model extension based on sampling parameter
 #                  clean = FALSE,
-#                  redo = FALSE,
+#                  redo = TRUE,
 #                  # Completeness floor applied upstream via cell subsetting,
 #                  # so the model's own filters stay disabled.
 #                  min_occurrences = 1,
@@ -83,7 +83,7 @@ run_animal_model("cockroaches", clean = FALSE,
                  fill_animals = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-                 redo = FALSE,
+                 redo = TRUE,
                  data_file = "data/cockroaches_curated/cockroaches_curated.csv",
                  fix_taxon_names = FALSE,
                  simulateParallel=TRUE,
@@ -99,10 +99,10 @@ print("=== Completed run_animal_model: cockroaches ===")
 # Very sparse GBIF data (267 spp, ~5k records). Auto filter likely triggers
 # the safety guard (< 30 cells), so filtering is effectively skipped.
 # check_status("allRoaches")
-# run_animal_model("allRoaches", clean = TRUE, redo = FALSE,
+# run_animal_model("allRoaches", clean = TRUE, redo = TRUE,
 #                  min_occurrences = "auto", min_completeness = "auto",
 #                  min_richness = 15,
-#                  redo = FALSE,
+#                  redo = TRUE,
 #                  data_file = "data/cockroaches all s america/0011428-250402121839773.csv")
 # run_extinction_model("allRoaches")
 
@@ -120,7 +120,8 @@ print("=== Completed run_animal_model: cockroaches ===")
 # --- Odonata (GBIF) ---
 source("AmAni.manager.R")
 check_status("odonata")
-run_animal_model("odonata", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("odonata", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod = "Chao1",
                  min_completeness = 0.6,
@@ -129,19 +130,19 @@ run_animal_model("odonata", clean = FALSE, redo = FALSE,
                  max_richness=135,
                  fill_plants = TRUE,
                  useSamplingExtension=TRUE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulate_ranges = "SkipUpper",
                  simulateNCores=coresNow,
                  simulateParallel=TRUE,
                  gammaErrorType = "narrow",
 
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/odonata/0059398-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/odonata/0059398-260226173443078.csv")
 print("=== Completed run_animal_model: odonata ===")
 
 # --- Odonata (Curated) ---
 check_status("odonata-curated")
-run_animal_model("odonata-curated", clean = FALSE, redo = FALSE,
+run_animal_model("odonata-curated", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict",
                   completenessMethod ="Chao1",
                  min_completeness = 0.70,
@@ -164,7 +165,10 @@ print("=== Completed run_animal_model: odonata-curated ===")
 
 # --- Odonata (COMBINED) ---
 check_status("odonata-combined")
-run_animal_model("odonata-combined", clean = FALSE, redo = FALSE,
+# Clean the raw GBIF download first (writes ..._cleaned.csv next to it), then
+# combine it with the curated data; taxon names are fixed on the combined file.
+clean_gbif(file.path(stage_dirs$animals, "data/odonata/0059398-260226173443078.csv"))
+run_animal_model("odonata-combined", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.75,
@@ -175,22 +179,18 @@ run_animal_model("odonata-combined", clean = FALSE, redo = FALSE,
                  fill_animals = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-
+                 
                  simulateParallel=TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
                  skipRawEndemism = FALSE,
                  fit_params = c("amplitude", "meanlog","sdlog" ),
                  
-                 fix_taxon_names = FALSE,
-                 data_file = "data/odonata-combined/combined_odonata-combined_taxaFixed.csv")
+                 fix_taxon_names = TRUE,
+                 data_file = "data/odonata_curated/allCombined_CuratedOccurences_taxaFixed.csv",
+                 secondary_data_file = "data/odonata/0059398-260226173443078_cleaned.csv")
+# Writes data/odonata-combined/combined_odonata-combined.csv and ..._taxaFixed.csv
 print("=== Completed run_animal_model: odonata-combined ===")
-                 
-                 #fix_taxon_names = TRUE,
-                 #secondary_data_file = "data/odonata/0059398-260226173443078_cleaned_taxaFixed.csv",
-                 #data_file = "data/odonata_curated/allCombined_CuratedOccurences_taxaFixed.csv")
-# could replace the above with the single input file data/odonata-combined/combined_odonata-combined_taxaFixed.csv
-# but if any of the datasets get updated it is necessary to recombine them
 
 # # --- Free memory between organisms ---
 rm(list = ls())          # wipes the global env, incl. run_animal_model and coresNow
@@ -200,7 +200,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Hemiptera (GBIF) ---
 check_status("hemiptera")
-run_animal_model("hemiptera", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("hemiptera", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.5,
@@ -211,13 +212,13 @@ run_animal_model("hemiptera", clean = FALSE, redo = FALSE,
                  fill_plants = TRUE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulateParallel=TRUE,
                  fill_animals = FALSE,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/hemiptera/0059425-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/hemiptera/0059425-260226173443078.zip")
 print("=== Completed run_animal_model: hemiptera ===")
 
 
@@ -230,7 +231,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Lepidoptera (GBIF) ---
 check_status("lepidoptera")
-run_animal_model("lepidoptera", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("lepidoptera", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.6,
@@ -242,13 +244,13 @@ run_animal_model("lepidoptera", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulateParallel=TRUE,
                  simulate_ranges = "SkipUpper",
                  
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/lepidoptera/0060839-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/lepidoptera/0060839-260226173443078.zip")
 print("=== Completed run_animal_model: lepidoptera ===")
 
 # --- Free memory between organisms ---
@@ -260,7 +262,12 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Lepidoptera combined no butterflies (GBIF+curated) ---
 check_status("moths")
-run_animal_model("moths", clean = FALSE, redo = FALSE,
+# Clean the raw lepidoptera GBIF download, then rebuild the combined moth
+# dataset from it (dataCuration.R reads ..._cleaned.csv) before modelling.
+clean_gbif(file.path(stage_dirs$animals, "data/lepidoptera/0060839-260226173443078.zip"))
+callr::rscript(file.path(stage_dirs$animals, "data/Leps_combo_final/dataCuration.R"),
+               wd = file.path(stage_dirs$animals, "data/Leps_combo_final"), show = TRUE)
+run_animal_model("moths", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.4,
@@ -289,7 +296,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Butterflies (GBIF) ---
 check_status("butterflies")
-run_animal_model("butterflies", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("butterflies", clean = TRUE, redo = TRUE,
                  
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
@@ -301,10 +309,10 @@ run_animal_model("butterflies", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
-                 data_file = "data/butterflies/0059395-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/butterflies/0059395-260226173443078.zip")
 print("=== Completed run_animal_model: butterflies ===")
 
 # --- Free memory between organisms ---
@@ -314,10 +322,13 @@ source("AmAni.manager.R")  # reload the pipeline functions (rm removed them)
 coresNow <- 55           # re-set the core count (rm removed it too)
 
 check_status("butterfl-curated")
+# Clean the raw GBIF download first, then combine it with the curated data;
+# taxon names are fixed on the combined file.
+clean_gbif(file.path(stage_dirs$animals, "data/butterflies/0078048-260226173443078.zip"))
 run_animal_model("butterfl-curated", clean = FALSE,
-                 data_file = "data/butterfl-curated/combined_butterfl-curated_taxaFixed.csv",
-                 # data_file = "data/butterfl-curated/combinedCuratedOccur_cleaned.csv",
-                 # secondary_data_file = "data/butterflies/0078048-260226173443078_cleaned.csv",
+                 data_file = "data/butterfl-curated/combinedCuratedOccur_cleaned.csv",
+                 secondary_data_file = "data/butterflies/0078048-260226173443078_cleaned.csv",
+                 # Writes data/butterfl-curated/combined_butterfl-curated.csv and ..._taxaFixed.csv
                  
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
@@ -329,7 +340,7 @@ run_animal_model("butterfl-curated", clean = FALSE,
                  fill_plants = TRUE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateParallel=TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
@@ -347,7 +358,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Beetles (GBIF) ---
 check_status("beetles")
-run_animal_model("beetles", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("beetles", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.35,
@@ -358,13 +370,13 @@ run_animal_model("beetles", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
                  
-                 data_file = "data/beetle data/0011381-250402121839773_cleaned_taxaFixed.csv")
+                 data_file = "data/beetle data/0011381-250402121839773.zip")
 print("=== Completed run_animal_model: beetles ===")
 
 # --- Free memory between organisms ---
@@ -375,7 +387,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- DungBeetles (GBIF) ---
 check_status("DungBeetles")
-run_animal_model("DungBeetles", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("DungBeetles", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.65,
@@ -385,18 +398,28 @@ run_animal_model("DungBeetles", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/dungb/0065336-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/dungb/1.zip")
 print("=== Completed run_animal_model: DungBeetles ===")
 
 
 
 # --- DungBeetles (combined) ---
 check_status("dungb_combined")
-run_animal_model("dungb_combined", clean = FALSE, redo = FALSE,
+# Clean + taxon-fix the raw GBIF download, then rebuild the combined and
+# curated dung beetle datasets (curateDate.R reads ..._cleaned_taxaFixed.csv).
+# This also regenerates the inputs of the dungb_curated runs below.
+source(file.path(stage_dirs$animals, "scripts/utils/CleanTaxonNames.R"))
+clean_taxon_names(
+  occ         = clean_gbif(file.path(stage_dirs$animals, "data/dungb/1.zip")),
+  kingdom     = "Animalia",
+  output_file = file.path(stage_dirs$animals, "data/dungb/0065336-260226173443078_cleaned_taxaFixed.csv"))
+callr::rscript(file.path(stage_dirs$animals, "data/dungb_curated/curateDate.R"),
+               wd = file.path(stage_dirs$animals, "data/dungb_curated"), show = TRUE)
+run_animal_model("dungb_combined", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.75,
@@ -416,7 +439,7 @@ print("=== Completed run_animal_model: DungBeetles COMBINED ===")
 
 # --- DungBeetles (curated only) ---
 check_status("dungb_curated")
-run_animal_model("dungb_curated", clean = FALSE, redo = FALSE,
+run_animal_model("dungb_curated", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.65,
@@ -435,7 +458,7 @@ print("=== Completed run_animal_model: DungBeetles curated with morphotypes ==="
 
 # --- DungBeetles (curated only - no morphotypes) ---
 check_status("dungb_curated2")
-run_animal_model("dungb_curated2", clean = FALSE, redo = FALSE,
+run_animal_model("dungb_curated2", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.35,
@@ -454,7 +477,8 @@ print("=== Completed run_animal_model: DungBeetles curated with morphotypes ==="
 
 # --- Hymenoptera (GBIF) ---
 check_status("hymenoptera")
-run_animal_model("hymenoptera", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("hymenoptera", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1, ACE",
                  min_completeness = 0.3,
@@ -464,12 +488,12 @@ run_animal_model("hymenoptera", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/hymenoptera/0060837-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/hymenoptera/hymenoptera.zip")
 print("=== Completed run_animal_model: hymenoptera ===")
 
 # --- Free memory between organisms ---
@@ -480,7 +504,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Hymenoptera (GBIF-noBees) ---
 check_status("other_hymenoptera")
-run_animal_model("other_hymenoptera", clean = FALSE, redo = FALSE, 
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("other_hymenoptera", clean = TRUE, redo = TRUE, 
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.15,
@@ -490,12 +515,12 @@ run_animal_model("other_hymenoptera", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/hymenoptera/0060837-260226173443078_noAntsNoBees_cleaned_taxaFixed.csv")
+                 data_file = "data/hymenoptera/0060837-260226173443078_noAntsNoBees.csv")
 print("=== Completed run_animal_model: hymenoptera ===")
 
 # --- Free memory between organisms ---
@@ -507,7 +532,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Bees (GBIF) ---
 check_status("bees")
-run_animal_model("bees", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("bees", clean = TRUE, redo = TRUE,
                  fill_plants = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
@@ -517,20 +543,21 @@ run_animal_model("bees", clean = FALSE, redo = FALSE,
                  
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulateParallel=TRUE,
                  disable_outlier_filter = FALSE,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/bees/0059409-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/bees/0059409-260226173443078.zip")
 print("=== Completed run_animal_model: bees ===")
 
 
 
 # --- Flies (GBIF, zip) ---
 check_status("flies")
-run_animal_model("flies", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("flies", clean = TRUE, redo = TRUE,
                  animalFilterType = "balanced",
                  completenessMethod ="Chao1",
                  min_completeness = 0.5,
@@ -540,11 +567,11 @@ run_animal_model("flies", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/flies/0060830-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/flies/0060830-260226173443078.zip")
 print("=== Completed run_animal_model: flies ===")
 
 # --- Free memory between organisms ---
@@ -555,7 +582,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- termites (GBIF, zip) ---
 check_status("termites")
-run_animal_model("termites", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("termites", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.5,
@@ -565,16 +593,17 @@ run_animal_model("termites", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/termites/0008738-260921141020460_cleaned_taxaFixed.csv")
+                 data_file = "data/termites/0008738-260921141020460.zip")
 print("=== Completed run_animal_model: termites ===")
 
 # --- MANTODEA (GBIF, zip) ---
 check_status("Mantodea")
-run_animal_model("Mantodea", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("Mantodea", clean = TRUE, redo = TRUE,
                  animalFilterType = "strict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.25,
@@ -588,13 +617,13 @@ run_animal_model("Mantodea", clean = FALSE, redo = FALSE,
                  simulateNCores=coresNow,
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/Mantodea/0006411-260928105237408_cleaned_taxaFixed.csv")
+                 data_file = "data/Mantodea/0006411-260928105237408.zip")
 print("=== Completed run_animal_model: mantodea ===")
 
 
 # --- MIRIDAE (GBIF, zip) --- <<This data is too sparse to be meaningful. I am skipping it.
 # check_status("Miridae")
-# run_animal_model("Miridae", clean = TRUE, redo = FALSE,
+# run_animal_model("Miridae", clean = TRUE, redo = TRUE,
 #                  animalFilterType = "balanced",
 #                  completenessMethod ="Chao1",
 #                  min_completeness = 0.4,
@@ -611,7 +640,7 @@ print("=== Completed run_animal_model: mantodea ===")
 
 # --- Arachnids (GBIF, zip) --- 
 check_status("arachnids")
-run_animal_model("arachnids", clean = TRUE, redo = FALSE,
+run_animal_model("arachnids", clean = TRUE, redo = TRUE,
                  animalFilterType = "balanced",
                  completenessMethod ="Chao1",
                  min_completeness = 0.55,
@@ -630,7 +659,7 @@ print("=== Completed run_animal_model: Arachnids ===")
 
 # --- Orthoptera (GBIF, zip) --- 
 check_status("Orthoptera")
-run_animal_model("Orthoptera", clean = TRUE, redo = FALSE,
+run_animal_model("Orthoptera", clean = TRUE, redo = TRUE,
                  animalFilterType = "balanced",
                  completenessMethod ="Chao1",
                  min_completeness = 0.5,
@@ -647,7 +676,7 @@ print("=== Completed run_animal_model: Orthoptera ===")
 
 # # --- Ants curated (GBIF, zip) ---
 # check_status("ants_curated")
-# run_animal_model("ants_curated", clean = FALSE, redo = FALSE,
+# run_animal_model("ants_curated", clean = FALSE, redo = TRUE,
 #                  animalFilterType = "extraStrict",
 #                  completenessMethod ="Chao1",
 #                  min_completeness = 0.6,
@@ -678,7 +707,11 @@ print("=== Completed run_animal_model: Orthoptera ===")
 ###   2. Re-run run_extinction_model() and summarize_organism() for both.
 # --- Ants combined (GBIF, zip) ---
 check_status("ants_combined")
-run_animal_model("ants_combined", clean = FALSE, redo = FALSE,
+# Rebuild ants_combined.csv: the curation script runs clean_gbif() on the raw
+# Hymenoptera download (Formicidae only) and then combines it with curated data.
+callr::rscript(file.path(stage_dirs$animals, "data/ants_curated/curating data.R"),
+               wd = file.path(stage_dirs$animals, "data/ants_curated"), show = TRUE)
+run_animal_model("ants_combined", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict", # 2026-12-03: was "strict"; extraStrict applies the filter even if < 30 cells remain
                  completenessMethod ="Chao1",
                  min_completeness = 0.7,
@@ -696,7 +729,11 @@ print("=== Completed run_animal_model: ants ===")
 
 # --- bees combined (GBIF, zip) ---
 check_status("bees_combined")
-run_animal_model("bees_combined", clean = FALSE, redo = FALSE,
+# Rebuild bees_combined.csv: the curation script runs clean_gbif() on the raw
+# Hymenoptera download (bee families only) and then combines it with curated data.
+callr::rscript(file.path(stage_dirs$animals, "data/bees_curated/curating data.R"),
+               wd = file.path(stage_dirs$animals, "data/bees_curated"), show = TRUE)
+run_animal_model("bees_combined", clean = FALSE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.7,
@@ -721,7 +758,8 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Mammals (GBIF, zip) ---
 check_status("mammals")
-run_animal_model("mammals", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("mammals", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.8,
@@ -731,17 +769,18 @@ run_animal_model("mammals", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  disable_outlier_filter=FALSE,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/mammals/0063424-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/mammals/0063424-260226173443078.zip")
 print("=== Completed run_animal_model: mammals ===")
 
 # --- Frogs (GBIF) ---
 check_status("frogs")
-run_animal_model("frogs", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("frogs", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.85,
@@ -750,19 +789,20 @@ run_animal_model("frogs", clean = FALSE, redo = FALSE,
                  fill_plants = TRUE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulateParallel=TRUE,
                  disable_outlier_filter=FALSE,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/frogs/0059434-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/frogs/0059434-260226173443078.zip")
 
 print("=== Completed run_animal_model: frogs ===")
 
 # --- Tyrannidae (GBIF, zip) --- ##flycatchers
 check_status("tyrannidae")
-run_animal_model("tyrannidae", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("tyrannidae", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.85,
@@ -771,13 +811,13 @@ run_animal_model("tyrannidae", clean = FALSE, redo = FALSE,
                  fill_plants = TRUE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulateParallel=TRUE,
                  simulate_ranges = "SkipUpper",
                  disable_outlier_filter = FALSE,
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/tyrannidae/0063441-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/tyrannidae/0063441-260226173443078.zip")
 
 
 print("=== Completed run_animal_model: tyrannidae ===")
@@ -789,21 +829,22 @@ check_status("antbirds")
 ###are 199 cells in the model so i want to see what happens when we increase the
 ###completeness of the cells that contribute to the model.
 
-# run_animal_model("antbirds", clean = TRUE, redo = FALSE,
+# run_animal_model("antbirds", clean = TRUE, redo = TRUE,
 #                  min_occurrences = "auto", min_completeness = "auto",
 #                  min_richness = 1,
 #                  filter_plant_completeness = 0.60,
 #                  data_file = "data/antbirds/0000507-250424135625364.csv")
 
 ###NOTE: These parameters resulted in much higher estimates of ant-bird diversity
-# run_animal_model("antbirds", clean = TRUE, redo = FALSE,
+# run_animal_model("antbirds", clean = TRUE, redo = TRUE,
 #                  min_occurrences = 300, min_completeness = 0.9,
 #                  min_richness = 1,
 #                  filter_plant_completeness = 0.80,
 #                  data_file = "data/antbirds/0000507-250424135625364.csv")
 
 
-run_animal_model("antbirds", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("antbirds", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.85,
@@ -813,18 +854,19 @@ run_animal_model("antbirds", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/antbirds/0000507-250424135625364_cleaned_taxaFixed.csv")
+                 data_file = "data/antbirds/0000507-250424135625364.zip")
 print("=== Completed run_animal_model: antbirds ===")
 
 
 
 # --- Finches (GBIF) ---
 check_status("finches")
-run_animal_model("finches", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("finches", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.6,
@@ -834,18 +876,19 @@ run_animal_model("finches", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  disable_outlier_filter=FALSE,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/finches/0011407-250402121839773_cleaned_taxaFixed.csv")
+                 data_file = "data/finches/0011407-250402121839773.csv")
 print("=== Completed run_animal_model: finches ===")
 
 
 
 # --- Squamata (squamata) ---
 check_status("squamata")
-run_animal_model("squamata", clean = FALSE, redo = FALSE,
+# Raw GBIF download -> clean_gbif() -> clean_taxon_names() -> model
+run_animal_model("squamata", clean = TRUE, redo = TRUE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.85,
@@ -855,10 +898,10 @@ run_animal_model("squamata", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = FALSE,
+                 fix_taxon_names = TRUE,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/squamates/0063428-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/squamates/squazip.zip")
 print("=== Completed run_animal_model: squamata ===")
 
 
@@ -983,7 +1026,7 @@ for (organism in extinction_model_organisms) {
 # the animal MDD data and warp the plant range-size distribution accordingly.
 #
 # Amplitude + location shift (range sizes shifted to match animal):
-# run_animal_model("butterflies", clean = TRUE, redo = FALSE,
+# run_animal_model("butterflies", clean = TRUE, redo = TRUE,
 #                  min_occurrences = "auto", min_completeness = "auto",
 #                  min_richness = 800, disable_outlier_filter = TRUE,
 #                  filter_plant_completeness = 0.60,
@@ -991,7 +1034,7 @@ for (organism in extinction_model_organisms) {
 #                  fit_params = c("amplitude", "meanlog"))
 #
 # All three parameters (location + spread + amplitude):
-# run_animal_model("beetles", clean = TRUE, redo = FALSE,
+# run_animal_model("beetles", clean = TRUE, redo = TRUE,
 #                  min_occurrences = "auto", min_completeness = "auto",
 #                  min_richness = 25, filter_plant_completeness = 0.60,
 #                  data_file = "data/beetle data/0011381-250402121839773.csv",

@@ -23,8 +23,13 @@ library(terra)
 
 zip_file <- file.path("data", "0017480-250310093411724.zip")
 
+# GBIF simple-CSV downloads are tab-delimited and unquoted despite the .csv
+# name; ~10k records have a field starting with an unmatched '"', so turn off
+# quote handling to stop fread from merging fields/lines.
 data <- fread(
   zip_file,
+  sep = "\t",
+  quote = "",
   select = c(
     "scientificName",
     "decimalLatitude",
@@ -37,7 +42,9 @@ data <- fread(
     "stateProvince",
     "eventDate",
     "year",
-    "occurrenceStatus"
+    "occurrenceStatus",
+    "basisOfRecord",
+    "issue"
   )
 )
 
@@ -46,12 +53,25 @@ message("Raw GBIF records loaded: ", format(nrow(data), big.mark = ","))
 
 # --- Data quality filters (consistent with 00_cleanGBIF.R for animals) ---
 
-# Remove absence records
+# Keep presence records only. Whitelist rather than blacklist: GBIF renamed the
+# vocabulary in late 2026 (PRESENT -> DETECTED, ABSENT / NOT_DETECTED for
+# absences), so keep both presence values plus blank/NA.
 if ("occurrenceStatus" %in% names(data)) {
   n_before <- nrow(data)
-  data <- data[is.na(occurrenceStatus) | toupper(occurrenceStatus) != "ABSENT"]
+  data <- data[is.na(occurrenceStatus) |
+                 toupper(occurrenceStatus) %in% c("PRESENT", "DETECTED", "")]
   message("Presence records only: ", format(nrow(data), big.mark = ","),
-          " (", n_before - nrow(data), " absence records removed)")
+          " (", n_before - nrow(data), " absence / non-detection records removed)")
+}
+
+# Remove living specimens (botanical gardens, arboreta, germplasm/seed banks).
+# Coordinates are often where the plant is kept rather than where it grew wild,
+# and the two cases can't be told apart reliably from the GBIF fields alone.
+if ("basisOfRecord" %in% names(data)) {
+  n_before <- nrow(data)
+  data <- data[is.na(basisOfRecord) | basisOfRecord != "LIVING_SPECIMEN"]
+  message("LIVING_SPECIMEN records removed: ", n_before - nrow(data),
+          " | Remaining: ", format(nrow(data), big.mark = ","))
 }
 
 # Remove implausible collection years
@@ -73,32 +93,46 @@ if ("coordinateUncertaintyInMeters" %in% names(data)) {
           " (", n_before - nrow(data), " removed)")
 }
 
-### TODO (2026-12-03): add the country/province centroid filter here too.
-### The animal cleaner (2-ModellingAnimals/scripts/00_cleanGBIF.R, filter 5b) now
-### drops records within 1 km of a country or province/state centroid using
-### CoordinateCleaner::cc_cen(). Records georeferenced only to a country or state
-### often have a blank coordinateUncertaintyInMeters, so the uncertainty filter
-### above keeps them, and they stack many species into one grid cell. Suggested
-### code (after the missing-coordinate filter below, before the duplicate filter):
-###   passes <- CoordinateCleaner::cc_cen(as.data.frame(data[, .(scientificName, decimalLongitude, decimalLatitude)]),
-###                                       lon = "decimalLongitude", lat = "decimalLatitude",
-###                                       species = "scientificName", buffer = 1000, geod = TRUE,
-###                                       test = "both", value = "flagged", verbose = FALSE)
-###   data <- data[passes]
-### Adding it means re-running Stage 0 and everything downstream (plant filtering,
-### range filling, and then every animal and extinction model), so plan it as a
-### full rerun.
-
 # Remove records with missing coordinates
 n_before <- nrow(data)
 data <- data[!is.na(decimalLatitude) & !is.na(decimalLongitude)]
 message("NA coordinates removed: ", n_before - nrow(data),
         " | Remaining: ", format(nrow(data), big.mark = ","))
 
-# Remove exact spatial duplicates (same scientificName + lat + lon)
+# Remove records flagged with high-impact GBIF coordinate issues
+if ("issue" %in% names(data)) {
+  n_before <- nrow(data)
+  bad_issues <- c("ZERO_COORDINATE", "COORDINATE_INVALID",
+                  "COUNTRY_COORDINATE_MISMATCH", "COORDINATE_OUT_OF_RANGE")
+  has_bad <- grepl(paste(bad_issues, collapse = "|"), data$issue)
+  data <- data[!has_bad]
+  data[, issue := NULL]
+  rm(has_bad)
+  message("Bad GBIF issue flags removed: ", n_before - nrow(data),
+          " | Remaining: ", format(nrow(data), big.mark = ","))
+}
+
+# Remove records within 1 km of a country or province/state centroid
+# (same as 00_cleanGBIF.R filter 5b). These are georeferenced only to the
+# political unit, often have a blank coordinateUncertaintyInMeters (so the
+# uncertainty filter keeps them), and stack many species into one grid cell.
+n_before <- nrow(data)
+passes <- CoordinateCleaner::cc_cen(
+  as.data.frame(data[, .(scientificName, decimalLongitude, decimalLatitude)]),
+  lon = "decimalLongitude", lat = "decimalLatitude", species = "scientificName",
+  buffer = 1000, geod = TRUE, test = "both", value = "flagged", verbose = FALSE
+)
+data <- data[passes]
+rm(passes)
+message("Country/province centroid records removed: ", n_before - nrow(data),
+        " | Remaining: ", format(nrow(data), big.mark = ","))
+
+# Pre-pass: drop exact duplicates of the raw name + lat + lon to shrink the
+# spatial steps. The definitive duplicate filter runs after name cleaning and
+# WFO correction (below), so author/variety/synonym variants are also caught.
 n_before <- nrow(data)
 data <- unique(data, by = c("scientificName", "decimalLatitude", "decimalLongitude"))
-message("Exact spatial duplicates removed: ",
+message("Exact raw-name spatial duplicates removed: ",
         format(n_before - nrow(data), big.mark = ","),
         " | Remaining: ", format(nrow(data), big.mark = ","))
 #head(data)
@@ -172,7 +206,10 @@ ggplot() +
 rm(el_masked, el_terra, elevation_raster)
 
 # Convert GBIF data to sf object
-data_sf <- st_as_sf(data, coords = c("decimalLongitude", "decimalLatitude"), crs = 4326)
+# remove = FALSE keeps the coordinate columns, needed for duplicate removal
+# after name standardisation
+data_sf <- st_as_sf(data, coords = c("decimalLongitude", "decimalLatitude"),
+                    crs = 4326, remove = FALSE)
 
 # [Speedup C] Crop to Amazon bounding box first (fast bbox test),
 # then filter against the actual polygon (on the smaller set)
@@ -207,43 +244,41 @@ occ_grid <- st_join(data_filtered, grid_sf_4326, left = FALSE)
 # [Speedup A] Drop geometry and switch to data.table for all aggregation
 # and name cleaning — geometry is only needed for final output.
 occ_dt <- as.data.table(st_drop_geometry(occ_grid))
+occ_dt <- occ_dt[, .(grid_id, scientificName, decimalLatitude, decimalLongitude)]
 rm(occ_grid, data_filtered, data_sf, grid_sf_4326)
 gc()
 
-#(a) Compute Species Occurrences per Grid
-species_dt <- occ_dt[, .(count = .N), by = .(grid_id, scientificName)]
-rm(occ_dt)
+message("Records assigned to grid cells: ", format(nrow(occ_dt), big.mark = ","),
+        " | Grid cells with data: ", format(uniqueN(occ_dt$grid_id), big.mark = ","),
+        " | Unique raw names: ", format(uniqueN(occ_dt$scientificName), big.mark = ","))
 
-message("Grid cells with data: ", format(uniqueN(species_dt$grid_id), big.mark = ","),
-        " | Species x cell rows: ", format(nrow(species_dt), big.mark = ","),
-        " | Unique names: ", format(uniqueN(species_dt$scientificName), big.mark = ","))
+# Name cleaning — computed once per unique raw name, then joined back to the
+# records. Squish whitespace first so double spaces don't yield empty epithets.
+name_map <- data.table(scientificName = unique(occ_dt$scientificName))
+name_map[, c("genus", "epithet") := tstrsplit(gsub("\\s+", " ", trimws(scientificName)),
+                                              " ", fixed = TRUE, keep = 1:2)]
 
-# Name cleaning (data.table + stringr)
-species_dt[, c("genus", "epithet") := {
-  parts <- str_split(scientificName, " ")
-  list(
-    vapply(parts, `[`, character(1), 1),
-    vapply(parts, function(x) if (length(x) > 1) x[2] else NA_character_, character(1))
-  )
-}]
+# Filter invalid epithets (abbreviations like sp./cf., capitalised author
+# names of genus-level records, and hybrid/other symbols)
+name_map[grepl(".", epithet, fixed = TRUE) |
+           grepl("^[A-Z]", epithet) |
+           grepl("^[^a-zA-Z]", epithet),
+         epithet := NA_character_]
+name_map[, cleaned_name := fifelse(!is.na(epithet), paste(genus, epithet), NA_character_)]
 
-# Filter invalid epithets
-species_dt[str_detect(epithet, "\\."), epithet := NA_character_]
-species_dt[str_detect(epithet, "^[A-Z]"), epithet := NA_character_]
-species_dt[str_detect(epithet, "^[^a-zA-Z]"), epithet := NA_character_]
-species_dt[, cleaned_name := fifelse(!is.na(epithet), paste(genus, epithet), NA_character_)]
-
-species_dt <- species_dt[!is.na(cleaned_name)]
-species_dt[, scientificName := cleaned_name]
-species_dt <- species_dt[, .(grid_id, scientificName, count)]
+occ_dt[name_map, on = "scientificName", cleaned_name := i.cleaned_name]
+occ_dt <- occ_dt[!is.na(cleaned_name)]
+occ_dt[, scientificName := cleaned_name]
+occ_dt[, cleaned_name := NULL]
+rm(name_map)
 
 message("After name cleaning: ",
-        format(nrow(species_dt), big.mark = ","), " rows | ",
-        format(uniqueN(species_dt$scientificName), big.mark = ","), " species | ",
-        format(uniqueN(species_dt$grid_id), big.mark = ","), " grid cells")
+        format(nrow(occ_dt), big.mark = ","), " records | ",
+        format(uniqueN(occ_dt$scientificName), big.mark = ","), " species | ",
+        format(uniqueN(occ_dt$grid_id), big.mark = ","), " grid cells")
 
 # [Speedup D] Cache WFO matching — only re-run if the species list changed
-species_vec <- unique(species_dt$scientificName)
+species_vec <- unique(occ_dt$scientificName)
 wfo_cache_path <- "output/wfo_data.rds"
 species_hash_path <- "output/wfo_species_hash.rds"
 
@@ -294,14 +329,26 @@ message("WFO matching: ", format(n_matched, big.mark = ","), " names matched (",
 # Apply corrected names
 wfo_lookup <- setDT(wfo_best[, c("spec.name.ORIG", "scientificName")])
 setnames(wfo_lookup, c("spec.name.ORIG", "scientificName"), c("old_name", "corrected_name"))
-species_dt <- merge(species_dt, wfo_lookup, by.x = "scientificName", by.y = "old_name", all.x = TRUE)
-species_dt[!is.na(corrected_name), scientificName := corrected_name]
-species_dt[, corrected_name := NULL]
+occ_dt[wfo_lookup, on = .(scientificName = old_name), corrected_name := i.corrected_name]
+occ_dt[!is.na(corrected_name) & corrected_name != "", scientificName := corrected_name]
+occ_dt[, corrected_name := NULL]
 
-# Re-aggregate counts — name corrections may have merged distinct names
-species_dt <- species_dt[, .(count = sum(count)), by = .(grid_id, scientificName)]
+# Remove exact spatial duplicates (same standardised species + lat + lon).
+# Done after name cleaning and WFO correction, as in 00_cleanGBIF.R, so records
+# that differed only by author, infraspecific rank or synonym are not counted
+# twice — `count` feeds the f1/f2 singleton/doubleton terms in
+# computeCompleteness.R.
+n_before <- nrow(occ_dt)
+occ_dt <- unique(occ_dt, by = c("scientificName", "decimalLatitude", "decimalLongitude"))
+message("Exact spatial duplicates (standardised names) removed: ",
+        format(n_before - nrow(occ_dt), big.mark = ","),
+        " | Remaining: ", format(nrow(occ_dt), big.mark = ","))
 
-message("After WFO correction + re-aggregation: ",
+#(a) Compute Species Occurrences per Grid
+species_dt <- occ_dt[, .(count = .N), by = .(grid_id, scientificName)]
+rm(occ_dt)
+
+message("After WFO correction + duplicate removal: ",
         format(nrow(species_dt), big.mark = ","), " rows | ",
         format(uniqueN(species_dt$scientificName), big.mark = ","), " species | ",
         format(uniqueN(species_dt$grid_id), big.mark = ","), " grid cells")
