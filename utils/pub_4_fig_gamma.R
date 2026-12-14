@@ -53,7 +53,7 @@
 # Lepidoptera dataset is never drawn).
 GAMMA_TREEMAP_BASE <- c(
   "Flies", "Hemiptera", "Odonata-curated", "Mantodea", "Termites",
-  "Cockroaches.Curated", "Moths", "Butterfl-curated",
+  "Cockroaches.Curated", "Moths", "Butterfl-curated", "Orthoptera", "Arachnids",
   "Frogs", "Mammals", "Squamata", "Antbirds", "Tyrannidae", "Finches")
 
 # Ant and bee datasets: drawn as their own tiles and, in ratio mode, the

@@ -118,6 +118,7 @@ ORGANISM_PHYLOPIC <- c(
   cockroaches         = "Blattodea",
   Cockroaches.Curated = "Blattodea",      # Blaberus giganteus
   Antbirds            = "Thamnophilidae",
+  Arachnids           = "Araneae",        # spider stands in for all arachnids
   Ants_combined       = "Formicidae",
   Ants_curated        = "Formicidae",
   Bees                = "Apidae",
@@ -140,6 +141,7 @@ ORGANISM_PHYLOPIC <- c(
   Odonata             = "Odonata",
   `Odonata-combined`  = "Odonata",
   `Odonata-curated`   = "Odonata",
+  Orthoptera          = "Orthoptera",     # cricket, dorsal view
   Squamata            = "Squamata",       # Anolis
   Termites            = "Isoptera",
   Tyrannidae          = "Tyrannidae"
@@ -152,6 +154,7 @@ ORGANISM_PHYLOPIC <- c(
 PHYLOPIC_UUIDS <- c(
   Anura         = "9e1615e2-4fc8-4967-8a3a-baff830fef51",
   Apidae        = "c8c12aaa-8f2b-4aed-b1b4-d2e4ae1988c3",
+  Araneae       = "2ee9c84c-c6fc-4970-9224-9abfb24e8f6f",   # Sergio Urquiza, CC BY 3.0
   Blattodea     = "5103e59a-304b-454f-b2d5-ded3d64088d2",
   Coleoptera    = "07cbdb20-25a4-4caa-9a2a-f35dd39d2939",
   Diptera       = "60075264-6a3c-43dd-aaa9-d6a52b88556a",
@@ -161,6 +164,7 @@ PHYLOPIC_UUIDS <- c(
   Hymenoptera   = "23d5cab5-7396-41d4-85d8-747a4524feca",
   Mantodea      = "b673278f-6d7c-4721-8a6e-dd727c1e3bf2",
   Odonata       = "00415ca0-dbca-4312-b871-840fe1c7031b",
+  Orthoptera    = "50eb0080-39a6-4a7d-8ca4-736244301c7d",   # Matthew Speight, CC0
   Papilionoidea = "04af22bd-6772-445e-a66f-1009173eea2d",
   Scarabaeidae  = "7cb79685-9ff4-4261-9cc8-0942975a87cb",
   Thamnophilidae = "420c0aff-f49e-472e-99d6-d9dee5b17889",
@@ -187,15 +191,17 @@ organism_levels <- function(pub) {
 
 # Taxonomic classification used to order organisms in fig_cell_distributions()
 # so related datasets sit together (all Hymenoptera, then Coleoptera, ... with
-# the Holometabola contiguous). Row order IS the display order: insects from
-# Palaeoptera to Holometabola, then vertebrates. Within an order the umbrella
+# the Holometabola contiguous). Row order IS the display order: arachnids,
+# insects from Palaeoptera to Holometabola, then vertebrates. Within an order the umbrella
 # dataset comes first, followed by its subsets. Organisms missing from the
 # table go last within their taxon group (by descending gamma).
 ORGANISM_TAXONOMY <- tibble::tribble(
   ~organism,             ~order,         ~clade,
+  "Arachnids",           "Arachnida",    "Chelicerata",   # class, not order
   "Odonata",             "Odonata",      "Palaeoptera",
   "Odonata-combined",    "Odonata",      "Palaeoptera",
   "Odonata-curated",     "Odonata",      "Palaeoptera",
+  "Orthoptera",          "Orthoptera",   "Polyneoptera",
   "Mantodea",            "Mantodea",     "Polyneoptera",
   "Cockroaches.Curated", "Blattodea",    "Polyneoptera",
   "cockroaches",         "Blattodea",    "Polyneoptera",

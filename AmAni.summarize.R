@@ -118,7 +118,7 @@ if (identical(Sys.getenv("AMANI_PUB_FIGS"), "1")) {
 
 # --- Summary statistics (text file) ------------------------------------------------
 # Observed (pre-filter) vs predicted richness (total, by taxon group, by
-# organism) and % of predicted species per IUCN category, insects vs
+# organism) and % of predicted species per IUCN category, arthropods vs
 # vertebrates and by organism. Printed and written to
 # output/publication_figures/summary_stats.txt.
 

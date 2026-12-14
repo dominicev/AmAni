@@ -10,7 +10,7 @@
 #    Hymenoptera from the parasitoid ratio when PUB_SETTINGS$hymenoptera_ratios
 #    is set, so nested datasets aren't double counted). Overall, by taxon
 #    group, by organism.
-# 2. IUCN composition: % of species predicted in each IUCN category, insects
+# 2. IUCN composition: % of species predicted in each IUCN category, arthropods
 #    vs vertebrates and by organism. Counts are the mean per simulation across
 #    all spatial models x frequency scenarios (.iucn_pooled_counts(), the same
 #    numbers as Figure 3c), for the Figure 3 organism set. In ratio mode
@@ -20,7 +20,7 @@
 pub_summary_stats <- function(pub, value_col = "gamma_lower", max_col = "gamma_upper",
                               hymenoptera_ratios = PUB_SETTINGS$hymenoptera_ratios,
                               dedupe_hymenoptera = TRUE) {
-  group_lab <- function(g) dplyr::if_else(g == "Vertebrates", "Vertebrates", "Insects")
+  group_lab <- function(g) dplyr::if_else(g == "Vertebrates", "Vertebrates", "Arthropods")
 
   # --- 1. Observed (pre-filter) vs predicted ------------------------------------
   pub_r <- if (is.null(hymenoptera_ratios)) pub else
@@ -145,7 +145,7 @@ write_pub_summary_stats <- function(pub, value_col = "gamma_lower",
       "   Other Hymenoptera = Hymenoptera dataset counts x ",
       round(s$hymenoptera_scale, 3), " (Other Hymenoptera / Hymenoptera ", value_col, ")"),
     "",
-    "Insects vs vertebrates:", tbl(s$iucn_by_group), "",
+    "Arthropods vs vertebrates:", tbl(s$iucn_by_group), "",
     "By organism:", tbl(s$iucn_by_organism)
   )
 
