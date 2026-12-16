@@ -128,6 +128,17 @@ gamma_summary <- map_dfr(gamma_organisms, function(org) {
 
   shortfall <- parse_val("^Expected proportional richness shortfall")
 
+  # Observed-richness floor flags (NA for reports written before the floor existed)
+  parse_flag <- function(pattern) {
+    line <- grep(pattern, lines, value = TRUE)
+    if (length(line) == 0) NA else grepl("YES\\s*$", line[1])
+  }
+  richness_floor      <- parse_val("^Observed richness floor:")
+  surrogate_floored   <- parse_flag("^Richness floor triggered \\(surrogate\\):")
+  gamma_floored       <- parse_flag("^Richness floor triggered \\(total model\\):")
+  surrogate_unfloored <- parse_val("^Unfloored surrogate estimate:")
+  gamma_unfloored     <- parse_val("^Unfloored total-model estimate:")
+
   # Fall back to old format if total model fields are missing
   if (is.na(total_best)) {
     total_best  <- parse_val("^Best estimate|^gammaRichness")
@@ -173,9 +184,22 @@ gamma_summary <- map_dfr(gamma_organisms, function(org) {
     surrogate_lower = surr_lower,
     richness_shortfall = shortfall,
     observed_total = observed_total,
-    observed_analyzed = observed_analyzed
+    observed_analyzed = observed_analyzed,
+    richness_floor = richness_floor,
+    surrogate_floored = surrogate_floored,
+    gamma_floored = gamma_floored,
+    surrogate_unfloored = surrogate_unfloored,
+    gamma_unfloored = gamma_unfloored
   )
 })
+
+floored_orgs <- gamma_summary$organism[
+  gamma_summary$surrogate_floored %in% TRUE | gamma_summary$gamma_floored %in% TRUE]
+if (length(floored_orgs) > 0) {
+  message("  RICHNESS FLOOR triggered for: ", paste(floored_orgs, collapse = ", "),
+          ". Their estimates were raised to observed richness and are minimums, ",
+          "not model predictions (see each gamma_richnessfromSPRICH report).")
+}
 
 gamma_summary$organism <- organism_label(gamma_summary$organism)
 
@@ -881,7 +905,20 @@ organism_summary <- map_dfr(organism_dirs_all, function(org) {
     surrogate_upper <- extract_val(gm, "^Upper bound \\(narrow")
     surrogate_lower <- extract_val(gm, "^Lower bound \\(narrow")
     richness_shortfall <- extract_val(gm, "^Expected proportional richness shortfall")
+
+    # Observed-richness floor flags (NA for reports written before the floor existed)
+    gm_flag <- function(pattern) {
+      line <- grep(pattern, gm, value = TRUE)
+      if (length(line) == 0) NA else grepl("YES\\s*$", line[1])
+    }
+    richness_floor      <- extract_val(gm, "^Observed richness floor:")
+    surrogate_floored   <- gm_flag("^Richness floor triggered \\(surrogate\\):")
+    gamma_floored       <- gm_flag("^Richness floor triggered \\(total model\\):")
+    surrogate_unfloored <- extract_val(gm, "^Unfloored surrogate estimate:")
+    gamma_unfloored     <- extract_val(gm, "^Unfloored total-model estimate:")
   } else {
+    richness_floor <- surrogate_unfloored <- gamma_unfloored <- NA_real_
+    surrogate_floored <- gamma_floored <- NA
     scaling_factor <- gamma_best <- gamma_upper <- gamma_lower <- NA_real_
     surrogate_best <- surrogate_upper <- surrogate_lower <- richness_shortfall <- NA_real_
     fit_params <- NA_character_
@@ -1007,6 +1044,11 @@ organism_summary <- map_dfr(organism_dirs_all, function(org) {
     surrogate_lower  = surrogate_lower,
     surrogate_upper  = surrogate_upper,
     richness_shortfall = richness_shortfall,
+    richness_floor   = richness_floor,
+    surrogate_floored = surrogate_floored,
+    gamma_floored    = gamma_floored,
+    surrogate_unfloored = surrogate_unfloored,
+    gamma_unfloored  = gamma_unfloored,
     gamma_difference = gamma_best - observed_spp,
     gamma_ratio      = round(gamma_best / observed_spp, 2),
     # --- Sampling extension model ---

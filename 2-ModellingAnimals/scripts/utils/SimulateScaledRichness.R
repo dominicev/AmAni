@@ -707,6 +707,39 @@ simulate_species_records_clustered <- function(
 
 
 
+# Convert fractional expected species counts per range-size bin into integers
+# whose total equals round(sum(x)). Rounds the running total rather than each
+# bin, so sparse bins share species in proportion to their expected count
+# instead of each receiving one (per-bin ceiling) or none (per-bin round).
+# `x` must be ordered by range size.
+round_preserving_total <- function(x) {
+  diff(c(0, round(cumsum(x))))
+}
+
+# Number of animal species actually observed in the Amazon grid, used as a
+# floor on the gamma estimates (regional richness cannot be below it). Prefers
+# the pre-filter count, since species seen only in cells dropped by the cell
+# filter were still observed; falls back to the analysed (post-filter) count.
+observed_richness_floor <- function(env = .GlobalEnv) {
+  ag <- get0("animal_grid", envir = env, ifnotfound = NULL)
+  analysed <- if (!is.null(ag) && "Morphotype" %in% names(ag)) {
+    length(unique(stats::na.omit(ag[["Morphotype"]])))
+  } else {
+    NA_real_
+  }
+  fs  <- get0(".amani_filter_summary", envir = env, ifnotfound = NULL)
+  pre <- fs[["pre_filter"]][["n_species"]]
+  if (is.null(pre) || length(pre) != 1 || !is.finite(pre)) pre <- NA_real_
+
+  if (is.na(pre) && is.na(analysed)) {
+    list(n = NA_real_, source = "unavailable")
+  } else if (!is.na(pre) && (is.na(analysed) || pre >= analysed)) {
+    list(n = pre, source = "all species recorded in the Amazon grid, before cell filtering")
+  } else {
+    list(n = analysed, source = "species in the analysed (post-filter) cells")
+  }
+}
+
 #wrapper function
 simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampling_weights = sampling_weights_neutral,
                                           frontier_weights = NULL,  # frontier-growth weights aligned to available_grid_ids; NULL = use sampling_weights
@@ -791,11 +824,17 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
   # while preserving the empirical texture of the distribution.
   delta_ml  <- if (exists(".amani_delta_meanlog",     envir = .GlobalEnv)) .amani_delta_meanlog     else 0
   ratio_sd  <- if (exists(".amani_ratio_sdlog",       envir = .GlobalEnv)) .amani_ratio_sdlog       else 1
-  ref_ml    <- if (exists(".amani_plant_mdd_meanlog", envir = .GlobalEnv)) .amani_plant_mdd_meanlog else log(2)
+  # Pivot on the log-centre of the distribution being warped (Amazon-wide plant
+  # range sizes), not the overlap-area meanlog (.amani_plant_mdd_meanlog). The
+  # overlap centre sits near ~2 cells while Amazon-wide ranges centre far
+  # higher, so pivoting there made ratio_sdlog > 1 inflate nearly every range.
+  # With this pivot the mean of log(range size) shifts by exactly delta_ml.
+  ref_ml    <- sum(pd$n * log(pd$num_grid_cells)) / sum(pd$n)
   
   if (delta_ml != 0 || ratio_sd != 1) {
     message("  Applying shape transformation: delta_meanlog = ", round(delta_ml, 4),
-            ", ratio_sdlog = ", round(ratio_sd, 4))
+            ", ratio_sdlog = ", round(ratio_sd, 4),
+            ", pivot (Amazon-wide mean log range size) = ", round(ref_ml, 4))
     plant_distribution_binned <- as.data.frame(plant_distribution_binned)
     plant_distribution_binned$log_x_new <-
       ref_ml + delta_ml +
@@ -820,9 +859,41 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
     
     }
   
+  # Keep the fractional expectation (n_expected) and integerise with a
+  # total-preserving rounding. A per-bin ceiling() gave every non-empty bin at
+  # least one species, adding ~50-100 widespread species regardless of the
+  # scaling factor.
   scaled_plant_distribution <- plant_distribution_binned %>%
-    dplyr::mutate(n_scaled = ceiling(n * extent_scaling_factor))
+    dplyr::arrange(num_grid_cells) %>%
+    dplyr::mutate(n_expected = n * extent_scaling_factor,
+                  n_scaled   = round_preserving_total(n_expected))
   
+  # ── Observed-richness floor (surrogate estimate) ────────────────────────
+  # If the surrogate total is below observed richness, raise it to observed by
+  # rescaling every bin uniformly (range-size shape unchanged). This is a
+  # guard, not a correction: the floored value is a minimum, not an estimate.
+  observed_floor      <- observed_richness_floor()
+  surrogate_unfloored <- sum(scaled_plant_distribution$n_expected)
+  surrogate_floored   <- is.finite(observed_floor$n) &&
+    round(surrogate_unfloored) < observed_floor$n
+  if (surrogate_floored) {
+    message(sprintf(
+      "  RICHNESS FLOOR: surrogate estimate (%d species) is below observed richness (%d); raised to observed.",
+      round(surrogate_unfloored), observed_floor$n
+    ))
+    scaled_plant_distribution <- scaled_plant_distribution %>%
+      dplyr::mutate(n_expected = n * observed_floor$n / sum(n),
+                    n_scaled   = round_preserving_total(n_expected))
+  }
+  richness_floor_info <- list(
+    observed            = observed_floor$n,
+    observed_source     = observed_floor$source,
+    surrogate_unfloored = round(surrogate_unfloored),
+    surrogate_floored   = surrogate_floored,
+    total_unfloored     = NA_real_,
+    total_floored       = FALSE
+  )
+
   # Will hold fullGamma / fullGamma_lwr / fullGamma_upr from the sampling
   # extension model if that path is taken. Stays NULL otherwise, triggering
   # the legacy single-integer return at the end of the function.
@@ -895,6 +966,20 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
       samplingModelResult$fullGamma <- partialGamma
     }
 
+    # ── Observed-richness floor (total-model estimate) ──────────────────────
+    # The extension model can predict that the surrogate overestimates, which
+    # can pull fullGamma below observed richness even when partialGamma is not.
+    richness_floor_info$total_unfloored <- samplingModelResult$fullGamma
+    if (is.finite(observed_floor$n) && samplingModelResult$fullGamma < observed_floor$n) {
+      message(sprintf(
+        "  RICHNESS FLOOR: total-model estimate (%.1f species) is below observed richness (%d); raised to observed.",
+        samplingModelResult$fullGamma, observed_floor$n
+      ))
+      samplingModelResult$fullGamma     <- observed_floor$n
+      samplingModelResult$fullGamma_upr <- pmax(samplingModelResult$fullGamma_upr, observed_floor$n)
+      richness_floor_info$total_floored <- TRUE
+    }
+
     # Store result together with the input predictors so the caller can write a
     # full parameter report without needing to re-run the computation.
     gammaRichnessFromSamplingModel <<- cbind(
@@ -934,8 +1019,11 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
     # Apply the proportional correction across all bins uniformly so the simulation
     # produces fullGamma species in total.
     correction_factor <- samplingModelResult$fullGamma / partialGamma
+    # Rescale the fractional expectation (not the already-rounded counts) so
+    # the simulated total equals fullGamma rather than compounding rounding.
     scaled_plant_distribution <- scaled_plant_distribution |>
-      dplyr::mutate(n_scaled = ceiling(n_scaled * correction_factor))
+      dplyr::mutate(n_expected = n_expected * correction_factor,
+                    n_scaled   = round_preserving_total(n_expected))
 
     # Capture error bounds so we can propagate them into the return value below.
     # Checks whether the columns actually exist — guards against older function
@@ -954,6 +1042,10 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
   }
   
   
+  # Expose the floor outcome for the gamma report (02_animalAnalysis.R snapshots
+  # it after the best-estimate run, before any bound re-runs overwrite it).
+  .amani_richness_floor <<- richness_floor_info
+
   # Run simulation
   #options(error = NULL)
   

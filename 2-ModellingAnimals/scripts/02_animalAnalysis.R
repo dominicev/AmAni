@@ -664,7 +664,16 @@ start_sdlog   <- sqrt(sum(weights_norm * (log(x_vals + 1) - start_meanlog)^2))
 
 # Use nls to fit a log-normal curve: f(x) = a * dlnorm(x, meanlog, sdlog)
 # nlsLM (Levenberg-Marquardt) is more robust than base nls for this kind of fit
-lognorm_fit <- nlsLM(
+# Staged, bounded fit (see scripts/utils/fitLognormalExtent.R): tries the
+# 3-parameter fit, then fixes sdlog, then fixes both shape parameters, and
+# reports which stage was used.
+source(file.path(project_root, "2-ModellingAnimals/scripts/utils/fitLognormalExtent.R"))
+plant_extent_fit <- fit_plant_extent_staged(x_vals, y_vals)
+message("  Plant log-normal fit: ", plant_extent_fit$status)
+
+# SUPERSEDED by fit_plant_extent_staged() above. Never runs; safe to delete
+# this statement (through its closing parenthesis).
+if (FALSE) lognorm_fit <- nlsLM(
   y_vals ~ a * dlnorm(x_vals, meanlog, sdlog),
   start = list(a = max(y_vals), meanlog = start_meanlog, sdlog = start_sdlog)
 )
@@ -674,7 +683,7 @@ lognorm_fit <- nlsLM(
 x_pred <- seq(min(x_vals), max(x_vals), by = 1) #this used to be b=0.1 but I see no reason to do that other than for aesthics
 fit_pred <- data.frame(
   num_grid_cells = x_pred,
-  fitted = predict(lognorm_fit, newdata = data.frame(x_vals = x_pred))
+  fitted = predict_lognormal_extent(plant_extent_fit, x_pred)
 )
 colnames(fit_pred)[[2]]<-"n"
 
@@ -698,14 +707,39 @@ fit_params <- if (exists(".amani_fit_params", envir = .GlobalEnv)) {
 }
 
 # Plant log-normal parameters (already fitted above)
-plant_mdd_meanlog <- coef(lognorm_fit)[["meanlog"]]
-plant_mdd_sdlog   <- coef(lognorm_fit)[["sdlog"]]
+plant_mdd_meanlog <- plant_extent_fit$meanlog
+plant_mdd_sdlog   <- plant_extent_fit$sdlog
 
 # Fit log-normal to animal spatial extent distribution
 animal_df_for_fit <- morphotype_distribution |>
   dplyr::filter(n > 0) |>
   dplyr::arrange(num_grid_cells)
 
+# Staged fit: 3 parameters, then one shape parameter fixed at the plant value,
+# then amplitude only. Parameters the user did not select stay at the plant
+# value (delta_meanlog = 0, ratio_sdlog = 1) whatever stage is reached.
+animal_extent_fit <- fit_animal_extent_staged(
+  x = animal_df_for_fit$num_grid_cells,
+  y = animal_df_for_fit$n,
+  plant = plant_extent_fit,
+  fit_params = fit_params
+)
+delta_meanlog <- animal_extent_fit$delta_meanlog
+ratio_sdlog   <- animal_extent_fit$ratio_sdlog
+
+if (animal_extent_fit$stage == 1L && any(c("meanlog", "sdlog") %in% fit_params)) {
+  warning("Animal log-normal shape could not be estimated; using amplitude-only scaling. ",
+          animal_extent_fit$status, call. = FALSE)
+}
+
+# Kept for downstream code that tests whether an animal shape fit exists
+lognorm_fit_animal <- if (animal_extent_fit$stage > 1L) animal_extent_fit else NULL
+animal_mdd_meanlog <- animal_extent_fit$meanlog
+animal_mdd_sdlog   <- animal_extent_fit$sdlog
+
+# SUPERSEDED by fit_animal_extent_staged() above. Never runs; safe to delete
+# this whole if (FALSE) block, down to the line marked "end of superseded block".
+if (FALSE) {
 lognorm_fit_animal <- tryCatch({
   nls(
     n ~ a * dlnorm(num_grid_cells, meanlog, sdlog),
@@ -740,6 +774,7 @@ if (!is.null(lognorm_fit_animal)) {
 # Override deltas for params the user did NOT select
 if (!"meanlog" %in% fit_params) delta_meanlog <- 0
 if (!"sdlog"   %in% fit_params) ratio_sdlog   <- 1
+}  # end of superseded block
 
 # Push shape-shift parameters to global env for simulateScaledSpeciesRichness()
 .amani_delta_meanlog    <<- delta_meanlog
@@ -754,10 +789,11 @@ if (!is.null(lognorm_fit_animal)) {
   message("    Animal MDD meanlog = ", round(animal_mdd_meanlog, 4),
           ",  sdlog = ", round(animal_mdd_sdlog, 4))
 }
+message("    Animal log-normal fit: ", animal_extent_fit$status)
 message("    delta_meanlog = ", round(delta_meanlog, 4),
-        " (", ifelse("meanlog" %in% fit_params, "ACTIVE", "off — using plant shape"), ")")
+        " (", animal_extent_fit$status_meanlog, ")")
 message("    ratio_sdlog   = ", round(ratio_sdlog, 4),
-        " (", ifelse("sdlog" %in% fit_params, "ACTIVE", "off — using plant shape"), ")")
+        " (", animal_extent_fit$status_sdlog, ")")
 
 # Generate the shape-shifted plant curve for plotting
 # (applies the same transform that simulateScaledSpeciesRichness will use)
@@ -1110,6 +1146,10 @@ gammaRichnessFromSamplingModel_best <- if (
 } else {
   NULL
 }
+
+# Snapshot the observed-richness floor outcome from the best-estimate run for
+# the same reason: later bound re-runs overwrite the global.
+richness_floor_best <- get0(".amani_richness_floor", envir = .GlobalEnv, ifnotfound = NULL)
 
 # The simulation now exposes the combined occurrence table directly as a compact
 # data.table (simulated_occurrence_dt), replacing the old list-of-data.frames
@@ -1493,6 +1533,38 @@ gammaRichnessEst_report <- if (!is.null(gammaRichnessFromSamplingModel_best)) {
   gammaRichnessEst
 }
 
+# Observed-richness floor section of the report. The flag lines are always
+# written (YES/NO) so the summary scripts can parse them; the explanation is
+# added only when the floor triggered.
+richness_floor_text <- if (is.null(richness_floor_best) || !is.finite(richness_floor_best$observed)) {
+  "Observed richness floor: not available\n\n"
+} else {
+  rf <- richness_floor_best
+  paste0(
+    "Observed richness floor: ", rf$observed, " species (", rf$observed_source, ")\n",
+    "Richness floor triggered (surrogate): ", ifelse(rf$surrogate_floored, "YES", "NO"), "\n",
+    "Richness floor triggered (total model): ", ifelse(rf$total_floored, "YES", "NO"), "\n",
+    if (rf$surrogate_floored) paste0("Unfloored surrogate estimate: ", rf$surrogate_unfloored, " species\n") else "",
+    if (rf$total_floored) paste0("Unfloored total-model estimate: ", round(rf$total_unfloored, 1), " species\n") else "",
+    if (rf$surrogate_floored || rf$total_floored) paste0(
+      "RICHNESS FLOOR NOTE: At least one estimate fell below the number of species actually recorded in the Amazon grid, ",
+      "which is impossible for a regional richness estimate, so it was raised to the observed count. ",
+      "A floored value is a minimum, not an estimate, and should not be read as the model's prediction. ",
+      if (rf$surrogate_floored) paste0(
+        "Surrogate floor - the amplitude is set by matching the tallest animal range-size bin to the peak of the plant curve; ",
+        "groups with proportionally few narrow-range species (widespread, low-endemism groups) get an amplitude that is too small. ",
+        "All range-size bins were rescaled uniformly, so the shape of the simulated range-size distribution is unchanged. "
+      ) else "",
+      if (rf$total_floored) paste0(
+        "Total-model floor - the sampling extension model predicted that the surrogate overestimates richness, ",
+        "which pulled the total below the observed count. "
+      ) else "",
+      "\n"
+    ) else "",
+    "\n"
+  )
+}
+
 output_text <- paste0(
   "Gamma Richness Estimate (spatial extent scaling)\n",
   "================================================\n\n",
@@ -1501,9 +1573,13 @@ output_text <- paste0(
   "Amazonian Animal gamma richness calculated from: ", if (isTRUE(get0(".amani_useSamplingExtension", envir = .GlobalEnv, ifnotfound = FALSE))) {"plant surrogate model + animal sampling extension model.\n"}else{"plant surrogate model\n"},
   "Extent scaling factor: ", round(animal_max / max(fit_pred$n), 6), "\n",
   "delta_meanlog:     ", round(.amani_delta_meanlog, 6),
-    ifelse("meanlog" %in% fit_params, " (active)", " (off)"), "\n",
+    " (", animal_extent_fit$status_meanlog, ")\n",
   "ratio_sdlog:       ", round(.amani_ratio_sdlog, 6),
-    ifelse("sdlog" %in% fit_params, " (active)", " (off)"), "\n",
+    " (", animal_extent_fit$status_sdlog, ")\n",
+  # Stage actually reached by each fit: "active" above means estimated from the
+  # animal data, "off" not requested, "fallback - ..." requested but not estimated.
+  "Plant log-normal fit stage: ", plant_extent_fit$status, "\n",
+  "Animal log-normal fit stage: ", animal_extent_fit$status, "\n",
   "Best estimate from plant surrogate model:     ", gammaRichnessEst_report, " species\n",
   "Upper bound (plant CI):  ", partialGamma_upr, " species\n",
   "Lower bound (plant CI):  ", partialGamma_lwr, " species\n\n",
@@ -1519,6 +1595,8 @@ output_text <- paste0(
   } else {
     "Sampling extension model was not used.\n\n"
   },
+
+  richness_floor_text,
   
   
   "Description of surrogate model: Projected total animal species richness of the Amazon ",

@@ -140,9 +140,22 @@ summarize_organism <- function(organism, output_dir = NULL) {
     surrogate_upper <- extract_val_local(gm, "^Upper bound \\(narrow")
     surrogate_lower <- extract_val_local(gm, "^Lower bound \\(narrow")
     richness_shortfall <- extract_val_local(gm, "^Expected proportional richness shortfall")
+
+    # Observed-richness floor flags (NA for reports written before the floor existed)
+    gm_flag <- function(pattern) {
+      line <- grep(pattern, gm, value = TRUE)
+      if (length(line) == 0) NA else grepl("YES\\s*$", line[1])
+    }
+    richness_floor      <- extract_val_local(gm, "^Observed richness floor:")
+    surrogate_floored   <- gm_flag("^Richness floor triggered \\(surrogate\\):")
+    gamma_floored       <- gm_flag("^Richness floor triggered \\(total model\\):")
+    surrogate_unfloored <- extract_val_local(gm, "^Unfloored surrogate estimate:")
+    gamma_unfloored     <- extract_val_local(gm, "^Unfloored total-model estimate:")
   } else {
     extent_scaling_factor <- gamma_best <- gamma_upper <- gamma_lower <- NA_real_
     surrogate_best <- surrogate_upper <- surrogate_lower <- richness_shortfall <- NA_real_
+    richness_floor <- surrogate_unfloored <- gamma_unfloored <- NA_real_
+    surrogate_floored <- gamma_floored <- NA
     fit_params <- NA_character_
     gm_delta_meanlog <- gm_ratio_sdlog <- NA_real_
     gm_delta_active <- gm_ratio_active <- FALSE
@@ -540,6 +553,9 @@ summarize_organism <- function(organism, output_dir = NULL) {
     gamma_best = gamma_best, gamma_lower = gamma_lower, gamma_upper = gamma_upper,
     surrogate_best = surrogate_best, surrogate_lower = surrogate_lower,
     surrogate_upper = surrogate_upper, richness_shortfall = richness_shortfall,
+    richness_floor = richness_floor,
+    surrogate_floored = surrogate_floored, gamma_floored = gamma_floored,
+    surrogate_unfloored = surrogate_unfloored, gamma_unfloored = gamma_unfloored,
     gamma_difference = gamma_best - observed_spp,
     gamma_ratio = round(gamma_best / observed_spp, 2),
     se_fill_plants = se_fill_plants,
@@ -577,10 +593,25 @@ summarize_organism <- function(organism, output_dir = NULL) {
     dplyr::select(organism, pre_species, post_species, model_cells,
                   extent_scaling_factor, fit_params, observed_spp,
                   gamma_best, gamma_difference, gamma_ratio,
+                  surrogate_floored, gamma_floored,
                   se_correction_factor, richness_shortfall,
                   rich_r2, rich_p) |>
     as.data.frame() |>
     print(row.names = FALSE)
+
+  if (isTRUE(surrogate_floored) || isTRUE(gamma_floored)) {
+    cat("\n*** RICHNESS FLOOR TRIGGERED ***\n",
+        if (isTRUE(surrogate_floored)) paste0(
+          "  Surrogate estimate was ", surrogate_unfloored, " species, below the ",
+          richness_floor, " observed; raised to observed.\n"),
+        if (isTRUE(gamma_floored)) paste0(
+          "  Total-model estimate was ", gamma_unfloored, " species, below the ",
+          richness_floor, " observed; raised to observed.\n"),
+        "  Floored values are minimums, not model predictions. A surrogate floor means the\n",
+        "  peak-matched amplitude is too small for this group (few narrow-range species\n",
+        "  relative to plants); a total-model floor means the extension model predicted\n",
+        "  that the surrogate overestimates.\n", sep = "")
+  }
 
   invisible(list(stats = stats_tbl, figure_file = fig_file))
 }
