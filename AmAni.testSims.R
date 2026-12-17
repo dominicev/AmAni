@@ -114,6 +114,8 @@ if(length(existingOut)==1){
                      disable_outlier_filter = TRUE,
                        fit_params = c("amplitude", "meanlog","sdlog"),
                      estimateBounds=FALSE,
+                     # Extension OFF: simulation results must be the surrogate-only estimate
+                     useSamplingExtension = FALSE,
                      skipRawEndemism = FALSE
                        )
 }

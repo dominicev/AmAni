@@ -11,7 +11,8 @@
 #' @param sampling_levels Numeric vector of sampling fractions (same length as
 #'   `scenario_levels`).
 #' @param true_occ_data Full true occurrence data frame (passed to
-#'   `rebuild_community2()`).
+#'   `rebuild_community2()`; unused for abundance-based samples, which are
+#'   written out as sampled via `rebuild_community_counts()`).
 #' @param output_folder Path to output directory. Created if it doesn't exist.
 #' @param output_prefix String used as the base name for all output files.
 #' @param obs_per_speciesInCell Numeric scalar recorded in the community summary
@@ -98,7 +99,7 @@ output_sample_results <- function(sampling_results,
   message("Rebuilding community matrices...")
 
   comm_list <- purrr::imap(sampling_results, function(result, scenario_name) {
-    rebuild_community2(
+    (if ("n_records" %in% names(result$occurenceData)) rebuild_community_counts else rebuild_community2)(
       data.table::setDT(true_occ_data),
       data.table::setDT(result$occurenceData),
       scenario_name
@@ -152,6 +153,8 @@ output_sample_results <- function(sampling_results,
       min_weight        = get_attr(attrs$min_weight),
       sampling_evenness = get_attr(attrs$sampling_evenness),
       min_prop_species  = get_attr(attrs$min_prop_species),
+      seed              = get_attr(attrs$seed),
+      detection         = get_attr(attrs$detection),
       stringsAsFactors  = FALSE
     )
   }) %>%
@@ -324,7 +327,7 @@ output_sample_results <- function(sampling_results,
   message("Rebuilding community matrices...")
   
   comm_list <- purrr::imap(sampling_results, function(result, scenario_name) {
-    rebuild_community2(
+    (if ("n_records" %in% names(result$occurenceData)) rebuild_community_counts else rebuild_community2)(
       data.table::setDT(true_occ_data),
       data.table::setDT(result$occurenceData),
       scenario_name
@@ -378,6 +381,8 @@ output_sample_results <- function(sampling_results,
       min_weight        = get_attr(attrs$min_weight),
       sampling_evenness = get_attr(attrs$sampling_evenness),
       min_prop_species  = get_attr(attrs$min_prop_species),
+      seed              = get_attr(attrs$seed),
+      detection         = get_attr(attrs$detection),
       stringsAsFactors  = FALSE
     )
   }) %>%

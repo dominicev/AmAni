@@ -51,6 +51,31 @@ rebuild_community2 <- function(animal_grid, sampled_df, scenario_name = NULL) {
 
 
 
+#' Community table for an abundance-based sample
+#'
+#' With abundance-based detection (sample_Sites(abundance_col = ...)) the sample
+#' itself is the community: which species was recorded in which cell and how
+#' many times (n_records). Unlike rebuild_community2(), nothing is restored from
+#' the truth, so a species missed in one cell stays missed there even if it was
+#' detected in another cell.
+#'
+#' @param animal_grid Unused. Kept so the function is a drop-in replacement for
+#'   rebuild_community2() in output_sample_results().
+#' @param sampled_df data.table from sample_Sites()$occurenceData with columns
+#'   grid_id, species, n_records (and geometry).
+#' @param scenario_name Optional scenario label added as column `scenario`.
+#' @return data.table, one row per detected species x cell, with the columns the
+#'   animal model and the simulation runner expect (scientificName, Morphotype).
+rebuild_community_counts <- function(animal_grid = NULL, sampled_df, scenario_name = NULL) {
+  out <- data.table::copy(data.table::as.data.table(sampled_df))
+  out <- unique(out, by = c("species", "grid_id"))
+  data.table::set(out, j = "scientificName", value = out$species)
+  data.table::set(out, j = "Morphotype",     value = out$species)
+  if (!is.null(scenario_name)) data.table::set(out, j = "scenario", value = scenario_name)
+  return(out)
+}
+
+
 #the weights should add up to 1. They probably don't NEED to, but it makes sense to limit them to 1 so the weights across the different schemes are more easily compared
 
 biased_species_sample <- function(data,

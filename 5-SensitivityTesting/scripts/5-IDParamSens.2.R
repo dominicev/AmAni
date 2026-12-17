@@ -62,6 +62,12 @@ df$bias_prop <- df$best_estimate / df$trueSpeciesRichness
 df$abs_error <- abs(df$bias_magn)
 df$abs_prop_error <- abs(df$bias_prop - 1)
 
+# Known share of the WHOLE true community that appears in the sample:
+# species in the sample / true species richness. This is the quantity Chao2
+# completeness estimates. It differs from prop_species, the sampler's argument,
+# which is a proportion of the species present in the SAMPLED CELLS only.
+df$prop_species_total <- df$n_species / df$trueSpeciesRichness
+
 # Direction flag for point styling in plots
 df$estimate_direction <- ifelse(df$bias_magn > 0, "overestimate", "underestimate")
 
@@ -128,7 +134,7 @@ dv_names <- c("bias_magn", "bias_prop", "abs_error", "abs_prop_error")
 
 # IVs = all treatment columns not in drops or DVs
 my_treatments <- c("n_species", "n_grid_cells","sample_mean_range_size", "total_observations",
-                   "prop_species",
+                   "prop_species", "prop_species_total",
                    "clustering_label", "sample_numberStartSites", "sample_diffusion",
                    "sampling_evenness", "trueSpeciesRichness",
                    "delta_meanlog", "ratio_sdlog", 
@@ -274,7 +280,10 @@ compute_site_completeness <- function(occ_data,
 sample_dataset_dir <- file.path(
   "C:/Users/dominice/OneDrive - University of Illinois - Urbana",
   "Projects/Peruvian Blattodea/Cockroaches in a coal mine",
-  "AmAni/5-SensitivityTesting/output/sampleDatasets"
+  # Abundance-based samples first, then the 2026-06 species-level samples, so
+  # tables built from either round can be processed.
+  c("AmAni/5-SensitivityTesting/output/sampleDatasets_abund",
+    "AmAni/5-SensitivityTesting/output/sampleDatasets")
 )
 
 #' Load the occurrence data.table from one sample-dataset .RData file
@@ -290,7 +299,9 @@ load_sample_dataset <- function(input_file,
                                 dataset_dir = sample_dataset_dir,
                                 verbose     = TRUE) {
 
-  input_path <- file.path(dataset_dir, input_file)
+  # dataset_dir may hold several folders: use the first one containing the file
+  candidate_paths <- file.path(dataset_dir, input_file)
+  input_path <- c(candidate_paths[file.exists(candidate_paths)], candidate_paths[1])[1]
   if (!file.exists(input_path)) {
     stop("Sample dataset not found: ", input_path)
   }
@@ -339,7 +350,62 @@ max(df_analysis$total_observations/exp(df_analysis$n_grid_cells))
 mean(df_analysis$total_observations/exp(df_analysis$n_grid_cells))
 
 
+# Cap on records per species x cell applied when the samples were exported to
+# the animal model. KEEP EQUAL to sim_max_records_per_species_cell in
+# AmAni.testParamsSim.R, otherwise Chao1 here differs from what the model saw.
+sim_max_records_per_species_cell <- 3
+
+#' Completeness predictors as the animal model computes them on real data
+#'
+#' Mirrors the predictor block of simulateScaledSpeciesRichness()
+#' (2-ModellingAnimals/scripts/utils/SimulateScaledRichness.R) using the same
+#' functions: per-cell Chao1 completeness from compute_cell_stats() (its mean,
+#' sd and max - min) and regional Chao2 completeness from
+#' compute_chao2_completeness() (the value the model passes to the sampling
+#' extension in its prop_species slot on real data).
+#'
+#' @param occ_data data.frame of one sample: one row per species x cell with
+#'   columns grid_id and species, and n_records if the sample was drawn with
+#'   abundance-based detection.
+#' @param max_records Cap on records per species x cell (as exported to the model).
+#' @param verbose Logical. Passed to compute_cell_stats(). Default FALSE.
+#' @return list: has_counts (were abundances available?), Chao1-based
+#'   comp_mean / comp_sd / comp_spread (degenerate when has_counts is FALSE:
+#'   every species is then a singleton), and Chao2 completeness with its inputs.
+compute_estimated_completeness <- function(occ_data,
+                                           max_records = sim_max_records_per_species_cell,
+                                           verbose     = FALSE) {
+  has_counts <- "n_records" %in% names(occ_data)
+  occ_records <- data.frame(grid_id    = occ_data$grid_id,
+                            Morphotype = occ_data$species,
+                            stringsAsFactors = FALSE)
+  if (has_counts) {
+    # One row per record, exactly as the exported CSV presents it to the model
+    n_rep       <- pmin(occ_data$n_records, max_records)
+    occ_records <- occ_records[rep(seq_len(nrow(occ_records)), n_rep), , drop = FALSE]
+  }
+  cell_statistics <- compute_cell_stats(occ_records, method = "Chao1", verbose = verbose)
+  comp            <- cell_statistics$cell_stats$completeness
+  chao2_result    <- compute_chao2_completeness(cell_statistics$spp_abund)
+
+  list(
+    has_counts         = has_counts,
+    comp_mean          = mean(comp),
+    comp_sd            = sd(comp),
+    comp_spread        = max(comp) - min(comp),
+    chao2_completeness = chao2_result$completeness,
+    chao2_S_obs        = chao2_result$S_obs,
+    chao2_Q1           = chao2_result$Q1,
+    chao2_Q2           = chao2_result$Q2
+  )
+}
+
 # --- Loop over all unique input_files and compute completeness stats ---
+# comp_mean / comp_sd / comp_spread (the model predictors) are the Chao1-based
+# values when the sample has abundances (n_records), so they match what the
+# animal model computes at application time; for species-level samples without
+# abundances they fall back to the true completeness (observed / true richness).
+# The true-completeness versions are always kept as comp_*_true.
 # Build a lookup table (one row per unique input_file) then join to df_analysis.
 unique_files <- unique(df_analysis$input_file)
 message("Computing completeness for ", length(unique_files), " unique input files...")
@@ -348,11 +414,23 @@ completeness_lookup <- do.call(rbind, lapply(unique_files, function(fname) {
   occ_data      <- load_sample_dataset(fname, verbose = FALSE)
   site_comp     <- compute_site_completeness(occ_data, true_richness)
   comp_stats    <- compute_completeness_stats(site_comp)
+  est_stats     <- compute_estimated_completeness(occ_data)
+  use_chao1     <- est_stats$has_counts
   data.frame(
     input_file  = fname,
-    comp_mean   = comp_stats$comp_mean,
-    comp_sd     = comp_stats$comp_sd,
-    comp_spread = comp_stats$comp_spread
+    comp_mean   = if (use_chao1) est_stats$comp_mean   else comp_stats$comp_mean,
+    comp_sd     = if (use_chao1) est_stats$comp_sd     else comp_stats$comp_sd,
+    comp_spread = if (use_chao1) est_stats$comp_spread else comp_stats$comp_spread,
+    completeness_source = if (use_chao1) "Chao1 per cell (as in the animal model)"
+                          else "true completeness (sample has no abundances)",
+    comp_mean_true      = comp_stats$comp_mean,
+    comp_sd_true        = comp_stats$comp_sd,
+    comp_spread_true    = comp_stats$comp_spread,
+    chao2_completeness  = est_stats$chao2_completeness,
+    chao2_S_obs         = est_stats$chao2_S_obs,
+    chao2_Q1            = est_stats$chao2_Q1,
+    chao2_Q2            = est_stats$chao2_Q2,
+    stringsAsFactors    = FALSE
   )
 }))
 
@@ -361,7 +439,7 @@ message("Completeness lookup complete. Files processed: ", nrow(completeness_loo
 # Add columns to df_analysis by merging on input_file.
 # Drop any pre-existing completeness columns to avoid duplicates on re-runs.
 df_analysis <- df_analysis[, setdiff(names(df_analysis),
-                                     c("comp_mean", "comp_sd", "comp_spread")),
+                                     setdiff(names(completeness_lookup), "input_file")),
                            with = FALSE]
 df_analysis <- merge(df_analysis, completeness_lookup,
                      by = "input_file", all.x = TRUE)
@@ -372,7 +450,24 @@ message("Columns added. NAs in comp_mean: ",
 # Register completeness stats as IVs for the sensitivity analysis. Done here
 # (rather than in the STEP 1 my_treatments definition) because these columns
 # only exist after the merge above; the earlier intersect() would drop them.
-my_treatments <- unique(c(my_treatments, "comp_mean", "comp_sd", "comp_spread"))
+# prop_species stays the KNOWN proportion of species sampled (the sampler's value,
+# from the sample summary). Chao2 completeness, the regional ESTIMATE the animal
+# model computes on real data, is added as its own parameter (chao2_completeness)
+# so accuracy can be examined against it alongside prop_species.
+if (!"chao2_completeness" %in% names(df_analysis)) {
+  stop("chao2_completeness is missing: the completeness lookup above did not run.")
+}
+chao2_vs_known <- suppressWarnings(cor(df_analysis$chao2_completeness, df_analysis$prop_species,
+                                       use = "complete.obs"))
+message("chao2_completeness range ",
+        paste(round(range(df_analysis$chao2_completeness, na.rm = TRUE), 3), collapse = " to "),
+        "; prop_species (known) range ",
+        paste(round(range(df_analysis$prop_species, na.rm = TRUE), 3), collapse = " to "),
+        "; correlation between them ", round(chao2_vs_known, 2), ". comp_* source: ",
+        paste(names(table(df_analysis$completeness_source)), collapse = " | "))
+
+my_treatments <- unique(c(my_treatments, "comp_mean", "comp_sd", "comp_spread",
+                          "chao2_completeness"))
 message("Final IV set (", length(my_treatments), "): ",
         paste(my_treatments, collapse = ", "))
 

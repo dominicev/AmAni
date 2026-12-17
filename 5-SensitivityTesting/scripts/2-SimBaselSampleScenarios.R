@@ -16,7 +16,9 @@
     setwd(parent_dir)
   }
   
-  output_folder <- "./5-SensitivityTesting/output/sampleDatasets/"
+  # Abundance-based samples (with n_records) go to their own folder so they never
+  # mix with the 2026-06 species-level samples in output/sampleDatasets/.
+  output_folder <- "./5-SensitivityTesting/output/sampleDatasets_abund/"
   library(data.table)
   library(dplyr)
   library(tidyr)
@@ -29,6 +31,27 @@
   source("./5-SensitivityTesting/scripts/utils/helpers.R")
   source("./5-SensitivityTesting/scripts/utils/samplingFunctions.R")
   source("./5-SensitivityTesting/scripts/utils/outputSample.R")
+  
+  # Base RNG seed for this script. Each section starts with
+  # start_seed_section(k, base = sim_seed_base) and every sample_Sites() call
+  # takes seed = next_sim_seed() (see samplingFunctions.R). Run a section from
+  # its start_seed_section() line to regenerate that section's samples exactly.
+  # Replicate of the whole sample set. Seeds are fixed, so re-running this script
+  # unchanged regenerates IDENTICAL samples. Raise sim_replicate to draw a new,
+  # independent sample of every design (output files differ by timestamp).
+  sim_replicate <- 1L
+  sim_seed_base <- 4318L + 100000L * (sim_replicate - 1L)
+  # The latent abundances belong to the truth, so their seed does not change
+  # with sim_replicate.
+  sim_abundance_seed <- 4318L
+  
+  # Detection mode for every sample_Sites() call below.
+  #   "rel_abund" = abundance-based detection: species are detected through
+  #                 Poisson record counts, so samples carry n_records and Chao1
+  #                 is meaningful (see samplingFunctions.R).
+  #   NULL        = the original species-level sampling (one record per species
+  #                 per cell); also set output_folder back if you use this.
+  sim_abundance_col <- "rel_abund"
   
   
 }
@@ -62,11 +85,22 @@ true_animal_occ_data<-animal_grid
 true_gridRichness<-animal_endemism
 true_animal_occ_data$species<-true_animal_occ_data$scientificName
 
+# Latent relative abundance of every species x cell in the truth, drawn (seeded)
+# from the empirical records-per-species-per-cell distribution of the GBIF data.
+# Not saved: it is regenerated identically from sim_abundance_seed on every run.
+if (!is.null(sim_abundance_col)) {
+  empirical_counts <- empirical_record_counts(sampleGBIF_animal_occ_data)
+  true_animal_occ_data <- assign_latent_abundance(true_animal_occ_data, empirical_counts,
+                                                  abundance_col = sim_abundance_col,
+                                                  seed = sim_abundance_seed)
+}
+
 
 rm(animal_grid)
 rm(animal_endemism)
 
 #testing sample function
+start_seed_section(0, base = sim_seed_base)
 #richness_sites: Options: low, medium, high; Default: NULL
 #endemicity_sites: Options: low, medium, high; Default: NULL
 ##clustering: Options: low, medium, high, GBIF; Default: NULL
@@ -79,7 +113,7 @@ test<-sample_Sites(true_animal_occ_data, prop_species = 1,
              endemicity_sites = NULL , 
              richness_sites = NULL, 
              clustering = "medium", 
-             animal_occ_Samples = sampleGBIF_animal_occ_data, 
+             animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
              sampling_evenness = "low")
   summary(test)
   str(test)
@@ -143,6 +177,7 @@ ggplot() +
 #In this section, we will create sample replicates of a baseline dataset: the full true occurence data
 #
 ##Sampling scenarios 1: Low to high total sampling (% of species) training datasets#######
+start_seed_section(1, base = sim_seed_base)
 
 
 scenario_levels <- c("min", "quarter", "half", "high", "higher", "highest")
@@ -163,7 +198,7 @@ for (i in seq_along(samplingFracs)) {
     endemicity_sites = NULL, 
     richness_sites = NULL, 
     clustering = NULL, 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = "even"
   )
   
@@ -184,6 +219,7 @@ results <- output_sample_results(
 )
 
 ##Sampling scenarios 2: Low to high site sampling (N sites) of training datasets#######
+start_seed_section(2, base = sim_seed_base)
 #In this sampling regime, I am going to thin the data by site, instead of by taxon. This will create sampled datasets.
 
 
@@ -208,7 +244,7 @@ for (i in seq_along(samplingLevels)) {
     endemicity_sites = NULL, 
     richness_sites = NULL, 
     clustering = NULL, 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = "even"
   )
   
@@ -230,6 +266,7 @@ results <- output_sample_results(
 )
 
 ##Sampling scenarios 3: Sampling from a range of site endemicities in training datasets#######
+start_seed_section(3, base = sim_seed_base)
 #What if the sites we sample at don't represent the full range of endemicity? What if they are all very high, or very low endemicity?
 
 #scenario_levels <- c("low", "medium", "high")
@@ -251,7 +288,7 @@ for (i in seq_along(samplingLevels)) {
     endemicity_sites = samplingLevels[i], 
     richness_sites = NULL, 
     clustering = NULL, 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = "even"
   )
   
@@ -273,6 +310,7 @@ results <- output_sample_results(
 
 ##Sampling scenarios 4:  Sampling from a range of site richness in training datasets#######
 #What if the sites we sample at don't represent the full range of richness? What if they are all very high, or very low richness?
+start_seed_section(4, base = sim_seed_base)
 
 scenario_levels <- c("low", "low", "medium", "medium",  "high", "high")
 samplingNames <- c("low1", "low2", "medium1", "medium2", "high1", "high2")
@@ -292,7 +330,7 @@ for (i in seq_along(samplingLevels)) {
     endemicity_sites = NULL, 
     richness_sites = samplingLevels[i], 
     clustering = NULL, 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = "even"
   )
   
@@ -316,6 +354,7 @@ results <- output_sample_results(
 
 ##Sampling scenarios 5:  Clustering of sites sampled in training datasets#######
 #What if the sites we sample are clustered together, rather than randomly distributed across the amazon?
+start_seed_section(5, base = sim_seed_base)
 #I am going to run this multiple times at different levels to see how much they vary
 scenario_levels <- c("low", "low", "low","low", "medium", "medium", "medium","medium", "high","high","high","high","high", "GBIF")
 samplingNames <- c("low1", "low2", "low3","low4", "medium1", "medium2", "medium3","medium4", "high1","high2", "high3", "high4", "high5","GBIF")
@@ -334,7 +373,7 @@ sampling_results <- list()
     endemicity_sites = NULL, 
     richness_sites = NULL, 
     clustering = samplingLevels[i], 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = "even"
   )
   
@@ -359,6 +398,7 @@ results <- output_sample_results(
 
 
 ##Sampling scenarios 6: Sampling evenness by site in training datasets#######
+start_seed_section(6, base = sim_seed_base)
 #What if the sites we sample aren't sampled evenly? Some sites have a high proportion of species sampled, and other sites have a low propotion of species sampled.
 #This one I am going to this twice, once with 10 sites sampled, and again with 1000 sites sampled. This is because I expect the sample size of sites to affect the impact of evenness
 
@@ -381,7 +421,7 @@ for (i in seq_along(samplingLevels)) {
     endemicity_sites = NULL, 
     richness_sites = NULL, 
     clustering = NULL, 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = samplingLevels[i]
   )
   
@@ -398,7 +438,7 @@ for (i in seq_along(samplingLevels)) {
     endemicity_sites = NULL, 
     richness_sites = NULL, 
     clustering = NULL, 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = samplingLevels[i]
   )
   
@@ -427,6 +467,7 @@ results <- output_sample_results(
 
 ##Sampling scenarios 7: cockroach MDD  training datasets#######
 #Here I am going to replicate something similar to the sampling qualities of the MDD cockroach data
+start_seed_section(7, base = sim_seed_base)
 
 
 scenario_levels<-c("blatt")
@@ -440,7 +481,7 @@ sampling_results <- list()
     endemicity_sites = NULL, 
     richness_sites = NULL, 
     clustering = "high", 
-    animal_occ_Samples = sampleGBIF_animal_occ_data, 
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
     sampling_evenness = "even"
   )
   
@@ -468,7 +509,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "high", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "low"
 )
 
@@ -497,7 +538,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "medium", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "low"
 )
 
@@ -515,6 +556,7 @@ results <- output_sample_results(
 )
 
 ##Sampling scenarios 8: BEETLE GBIF  training datasets#######
+start_seed_section(8, base = sim_seed_base)
 #Here I am going to replicate something similar to the sampling qualities of the GBIF beetle data
 
 scenario_levels<-c("coleo")
@@ -529,7 +571,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "low", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "veryLow"
 )
 
@@ -559,7 +601,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "low", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "veryLow"
 )
 
@@ -588,7 +630,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "low", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "veryLow"
 )
 
@@ -606,6 +648,7 @@ results <- output_sample_results(
 )
 
 ##Sampling scenarios 8: Butterfly GBIF  training datasets#######
+start_seed_section(9, base = sim_seed_base)
 #Here I am going to replicate something similar to the sampling qualities of the GBIF beetle data
 
 scenario_levels<-c("butter")
@@ -620,7 +663,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "low", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "veryLow"
 )
 
@@ -649,7 +692,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "medium", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "low"
 )
 
@@ -678,7 +721,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "medium", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "low"
 )
 
@@ -708,7 +751,7 @@ result <- sample_Sites(
   endemicity_sites = NULL, 
   richness_sites = NULL, 
   clustering = "high", 
-  animal_occ_Samples = sampleGBIF_animal_occ_data, 
+  animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col, 
   sampling_evenness = "even"
 )
 

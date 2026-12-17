@@ -12,14 +12,79 @@ library(purrr)
 getwd()
 # --- import 1 dataset to confirm it can run on the format ---
 animal.dir<-"./2-ModellingAnimals/data"
-data.dir<-"./5-SensitivityTesting/output/sampleDatasets/"
+# Abundance-based samples (with n_records), written by scripts 2 and 3 of
+# 5-SensitivityTesting. The 2026-06 species-level samples are in
+# ./5-SensitivityTesting/output/sampleDatasets/.
+data.dir<-"./5-SensitivityTesting/output/sampleDatasets_abund/"
+
+# Cap on records per species x cell when a sample is written out for the animal
+# model. The model counts ROWS as abundance, so each species x cell is written
+# min(n_records, cap) times. Chao1 only distinguishes 1, 2 and 3+ records, so 3
+# keeps it exact while bounding the CSVs at 3x the species-level size. Raise it
+# (or use Inf) if ACE or record-count filters (min_occurrences) matter; keep
+# sim_max_records_per_species_cell in 5-IDParamSens.2.R equal to this value.
+sim_max_records_per_species_cell <- 3
+
+#' Darwin Core table handed to run_animal_model() for one simulated sample
+#'
+#' @param df Sample data.table with scientificName, species, decimalLatitude,
+#'   decimalLongitude, occurrenceStatus and, for abundance-based samples,
+#'   n_records.
+#' @param keep Extra columns to carry along (e.g. "grid_id"). Default none.
+#' @param max_records Cap on rows per species x cell.
+#' @return data.frame with one row per record (species-level samples: one row
+#'   per species x cell, as before).
+sim_export_table <- function(df, keep = character(0),
+                             max_records = sim_max_records_per_species_cell) {
+  export_cols <- c(keep, "scientificName", "species", "decimalLatitude",
+                   "decimalLongitude", "occurrenceStatus")
+  out <- as.data.frame(df)[, export_cols, drop = FALSE]
+  if ("n_records" %in% names(df)) {
+    n_rep <- pmin(df$n_records, max_records)
+    out   <- out[rep(seq_len(nrow(out)), n_rep), , drop = FALSE]
+    rownames(out) <- NULL
+  }
+  out
+}
 
 files_full <- list.files(data.dir, pattern = "\\.RData$", full.names = TRUE)
 files_short <- list.files(data.dir, pattern = "\\.RData$", full.names = FALSE)
+if (length(files_full) == 0) {
+  stop("No sample datasets in ", data.dir, ". Generate them first with ",
+       "5-SensitivityTesting/scripts/2-SimBaselSampleScenarios.R (and 3-SimBioSampleScenarios.R).")
+}
 
 files_full_sub <- files_full[grepl("like|variedSiteEvenness", files_full, ignore.case = TRUE)]
 files_short_sub <- files_short[grepl("like|variedSiteEvenness", files_short, ignore.case = TRUE)]
 length(files_full_sub)
+
+# --- Output root for this round of simulations --------------------------------
+# run_animal_model() writes to "<prefix>output/" and the scrape further down
+# reads the same root. A fresh prefix keeps this training round apart from the
+# 2026-08 runs in p_output/, which were made with the previous surrogate model:
+# the scrape pools every run folder AND its archive/ subfolders as replicates,
+# so the two rounds must not share a root.
+sim_output_prefix <- "p2_"
+sim_output_root   <- paste0("./", sim_output_prefix, "output/")
+
+#' Has this simulation run already produced a gamma report?
+#'
+#' run_animal_model() appends customOutputFolderSuffix to the organism folder,
+#' so a run started as `folder_name` with suffix `suffix` writes to
+#' <root>/<folder_name><suffix>/animal_model/. The bare <root>/<folder_name>/
+#' layout (earliest p_output runs) is checked as well.
+#'
+#' @param folder_name Character. Organism/run folder name passed to run_animal_model().
+#' @param suffix Character. The customOutputFolderSuffix passed to run_animal_model().
+#' @param root Character. Output root (default sim_output_root).
+#' @return TRUE if a gamma_richnessfromSPRICH*.txt report exists for the run.
+sim_run_done <- function(folder_name, suffix, root = sim_output_root) {
+  candidate_dirs <- paste0(root, c(paste0(folder_name, suffix), folder_name),
+                           "/animal_model/")
+  any(vapply(candidate_dirs, function(d) {
+    length(list.files(d, pattern = "gamma_richnessfromSPRICH.*\\.txt$")) >= 1
+  }, logical(1)))
+}
 
 
 fn<-1
@@ -132,11 +197,26 @@ target_specs$fn <- vapply(target_specs$pattern, function(p) {
   if (length(hits) == 0L) NA_integer_ else tail(hits, 1L)
 }, integer(1))
 # Fail loudly if any target could not be matched to an input file
-stopifnot(!anyNA(target_specs$fn))
 
-for (t in seq_len(nrow(target_specs))) {
-  fn  <- target_specs$fn[t]
-  set <- target_specs$set[t]
+# --- Which (input file, parameter set) pairs to run --------------------------
+# Default: the FULL grid (every sample file x every row of settingCombinations),
+# which is what rebuilding the training table from scratch needs. Set
+# rerun_incomplete_only <- TRUE to run only the hand-listed target_specs above
+# (the 2026-08 patch for the 10 runs that never produced a gamma report).
+rerun_incomplete_only <- FALSE
+run_specs <- if (rerun_incomplete_only) {
+  stopifnot(!anyNA(target_specs$fn))
+  target_specs[, c("fn", "set")]
+} else {
+  # fn varies fastest: same order as the original nested loop (set outer, file inner)
+  expand.grid(fn  = seq_along(files_full_sub),
+              set = seq_len(nrow(settingCombinations)))
+}
+message("Simulation runs queued: ", nrow(run_specs), " -> ", sim_output_root)
+
+for (t in seq_len(nrow(run_specs))) {
+  fn  <- run_specs$fn[t]
+  set <- run_specs$set[t]
   tryCatch({
   
     loaded_objects <- load(files_full_sub[fn])
@@ -172,7 +252,7 @@ for (t in seq_len(nrow(target_specs))) {
     
     # 4. Subset for DarwinCore Export
     # We drop 'geometry' because CSVs cannot store spatial polygons
-    final_export <- df[, c("scientificName","species", "decimalLatitude", "decimalLongitude","occurrenceStatus")]
+    final_export <- sim_export_table(df)  # one row per record when the sample has n_records
     
     # 1. Build the folder name and target directory path
     folder_name <- paste0("sim_", unique(df$scenario), "_", 
@@ -195,14 +275,17 @@ for (t in seq_len(nrow(target_specs))) {
     
     # 4. Now export the CSV safely
     write.csv(final_export, full_path, row.names = FALSE)
+
+    # Suffix run_animal_model() appends to the output folder for this run
+    run_suffix <- paste0("_", toString(set))
     
 #undebug(run_animal_model) ###NOTE: If there are only a handful of sites and the overlap with plant data happens to be very small, then the model will fail with the error:
 #
 #Error in numericDeriv(form[[3L]], names(ind), env, central = nDcentral) : 
 #    Missing value or an infinity produced when evaluating the model
-outdir<-paste0("./p_output/",folder_name, "/animal_model/")
-existingOut<-list.files(outdir, pattern = "gamma_richnessfromSPRICH.*\\.txt$")
-if(length(existingOut)==1){
+# Skip runs that already finished in sim_output_root, so an interrupted batch resumes
+existingOut <- sim_run_done(folder_name, suffix = run_suffix)
+if (existingOut) {
   message(paste0(
     folder_name, " simulation completed already. Continuing..."
       ))
@@ -214,15 +297,23 @@ if(length(existingOut)==1){
                      data_file = sub("^.*?data/", "data/", full_path),
                      clean = FALSE,
                      redo = FALSE,
-                     min_occurrences = "auto",
-                     min_completeness = "auto",
+                     # Cell filtering OFF for the simulated data (was "auto" / "auto"):
+                     # every sampled cell is modelled, so the predictors computed
+                     # from the sample in 5-IDParamSens.2.R describe exactly the
+                     # cells the model used.
+                     min_occurrences = 1,
+                     min_completeness = 0,
                      min_richness = 1,
                      estimateBounds=FALSE,
                      simulate_ranges = FALSE,
                      skipRawEndemism = TRUE,
-                     customOutputFolderPrefix = "p_",
+                     customOutputFolderPrefix = sim_output_prefix,
                      disable_outlier_filter = TRUE,
-                     customOutputFolderSuffix = paste0("_",toString(set)),
+                     customOutputFolderSuffix = run_suffix,
+                     # Extension OFF: the training table must hold the surrogate-only
+                     # estimate. Leaving it at the default (TRUE) would apply the
+                     # current extension model to its own training data.
+                     useSamplingExtension = FALSE,
                      fill_plants=settingCombinations$fill_plants[[set]],
                      fill_animals=settingCombinations$fill_animals[[set]],
                      fit_params = settingCombinations$fit_params[[set]],
@@ -364,6 +455,10 @@ for (fn in sens_idx) {
              "decimalLatitude", "decimalLongitude", "occurrenceStatus")]
     )
     
+    # Same table with one row per record when the sample has n_records
+    # (identical to the table built above for species-level samples).
+    export_all <- sim_export_table(df, keep = "grid_id")
+
     # Base folder identity for this dataset (scenario + level + set); the
     # completeness floor is appended per run below so runs never collide.
     base_folder <- paste0("sim_", unique(df$scenario), "_", 
@@ -392,6 +487,8 @@ for (fn in sens_idx) {
       # Tag every path with the completeness floor (e.g. 0.7 -> "c07")
       floor_tag   <- paste0("c", sub("\\.", "", format(floor_c, nsmall = 1)))
       folder_name <- paste0(base_folder, "_", floor_tag)
+      # Suffix run_animal_model() appends to the output folder for this run
+      run_suffix  <- paste0("_", toString(set), "_", floor_tag)
       target_dir  <- file.path(animal.dir, folder_name)
       file_name   <- paste0(folder_name, "_Data.csv")
       full_path   <- file.path(target_dir, file_name)
@@ -415,9 +512,9 @@ for (fn in sens_idx) {
       #
       #Error in numericDeriv(form[[3L]], names(ind), env, central = nDcentral) : 
       #    Missing value or an infinity produced when evaluating the model
-      outdir<-paste0("./p_output/",folder_name, "/animal_model/")
-      existingOut<-list.files(outdir, pattern = "gamma_richnessfromSPRICH.*\\.txt$")
-      if(length(existingOut)==1){
+      # Skip runs that already finished in sim_output_root, so an interrupted batch resumes
+      existingOut <- sim_run_done(folder_name, suffix = run_suffix)
+      if (existingOut) {
         message(paste0(
           folder_name, " simulation completed already. Continuing..."
         ))
@@ -437,9 +534,11 @@ for (fn in sens_idx) {
                          estimateBounds=FALSE,
                          simulate_ranges = FALSE,
                          skipRawEndemism = TRUE,
-                         customOutputFolderPrefix = "p_",
+                         customOutputFolderPrefix = sim_output_prefix,
                          disable_outlier_filter = TRUE,
-                         customOutputFolderSuffix = paste0("_",toString(set),"_",floor_tag),
+                         customOutputFolderSuffix = run_suffix,
+                         # Extension OFF (surrogate-only estimate; see first run loop)
+                         useSamplingExtension = FALSE,
                          fill_plants=FALSE,
                          fill_animals=FALSE,
                          fit_params = c("amplitude", "meanlog", "sdlog"),
@@ -457,6 +556,9 @@ for (fn in sens_idx) {
 fn<-3
 source("AmAni.manager.R")
 list_idx <- 0
+# Start from an empty list so entries left over from an earlier scrape in this
+# session cannot leak into the table
+comparisonList <- list()
 for (fn in seq_along(files_full_sub)) {
   print(fn)
   loaded_objects <- load(files_full_sub[fn])
@@ -514,7 +616,7 @@ for (fn in seq_along(files_full_sub)) {
   
   # 4. Subset for DarwinCore Export
   # We drop 'geometry' because CSVs cannot store spatial polygons
-  final_export <- df[, c("scientificName","species", "decimalLatitude", "decimalLongitude","occurrenceStatus")]
+  final_export <- sim_export_table(df)  # one row per record when the sample has n_records
   
   for (set in seq_len(nrow(settingCombinations))) {
     list_idx <- list_idx + 1
@@ -529,10 +631,10 @@ for (fn in seq_along(files_full_sub)) {
   
   
     # Try single-suffix first, then double-suffix (from customOutputFolderSuffix)
-    outdir <- paste0("./p_output/", folder_name, "/animal_model/")
+    outdir <- paste0(sim_output_root, folder_name, "/animal_model/")
     if (!dir.exists(outdir)) {
       folder_name_alt <- paste0(folder_name, "_", toString(set))
-      outdir <- paste0("./p_output/", folder_name_alt, "/animal_model/")
+      outdir <- paste0(sim_output_root, folder_name_alt, "/animal_model/")
     }
     scenarioFromOut <- unique(df$scenario)  # e.g. "10_1", "10_2", "high" — use df directly to avoid mis-parsing
     
@@ -682,7 +784,7 @@ for (fn in seq_along(files_full_sub)) {
     comp_folder <- paste0(comp_base_folder, "_", floor_tag)
     # run_animal_model appended customOutputFolderSuffix ("_comp_{floor_tag}") to
     # the folder name, producing a double-tagged path: comp_c03_comp_c03.
-    comp_outdir <- paste0("./p_output/", comp_folder, "_comp_", floor_tag, "/animal_model/")
+    comp_outdir <- paste0(sim_output_root, comp_folder, "_comp_", floor_tag, "/animal_model/")
 
     # This dataset/floor combination may not have been run; skip quietly
     if (!dir.exists(comp_outdir)) next

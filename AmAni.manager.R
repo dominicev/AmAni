@@ -234,15 +234,48 @@ extract_gamma_file <- function(directory, verbose = TRUE) {
   
   
   # Extract best estimate (number of species)
-  best_line <- grep("^Best estimate:", lines, value = TRUE)
-  best_value <- as.numeric(strsplit(trimws(strsplit(best_line, ":")[[1]][[2]]), " ")[[1]][[1]])
+  # Returned value is the SURROGATE-ONLY gamma richness (never the total-model
+  # value corrected by the sampling extension), read from either report format:
+  #   old (before the sampling extension existed): "Best estimate:"
+  #   new: "Best estimate from plant surrogate model:"
+  # If the observed-richness floor raised the surrogate estimate, the report also
+  # carries "Unfloored surrogate estimate:" and that UNFLOORED value is returned:
+  # the sampling-extension model is trained on the raw surrogate error.
+  # First numeric value after the first colon of the first matching line; NA
+  # (not an error) when the line is absent.
+  extract_species <- function(pattern, lines) {
+    line <- grep(pattern, lines, value = TRUE)
+    if (length(line) == 0) return(NA_real_)
+    suppressWarnings(as.numeric(sub("^[^:]*:\\s*([-+0-9.eE]+).*$", "\\1", line[1])))
+  }
+  best_value    <- extract_species("^Best estimate:", lines)
+  report_format <- "old"
+  if (is.na(best_value)) {
+    best_value    <- extract_species("^Best estimate from plant surrogate model:", lines)
+    report_format <- "new"
+  }
+  surrogate_floored <- any(grepl("^Richness floor triggered \\(surrogate\\):\\s*YES", lines))
+  if (surrogate_floored) {
+    unfloored_value <- extract_species("^Unfloored surrogate estimate:", lines)
+    if (!is.na(unfloored_value)) best_value <- unfloored_value
+  }
+  if (is.na(best_value)) {
+    warning("extract_gamma_file: no surrogate best estimate found in ", target_file,
+            " (unrecognised report format); returning NA.", call. = FALSE)
+  }
   
   # Extract bounds
-  upper_line <- grep("^Upper bound:", lines, value = TRUE)
-  upper_value <-as.numeric(strsplit(trimws(strsplit(upper_line, ":")[[1]][[2]]), " ")[[1]][[1]])
+  # Surrogate-only bounds. In the new format a bare "Upper bound:" / "Lower bound:"
+  # is the TOTAL-model (extension) bound, so the "(plant CI)" lines are used instead.
+  bound_patterns <- if (report_format == "old") {
+    c(upper = "^Upper bound:", lower = "^Lower bound:")
+  } else {
+    c(upper = "^Upper bound \\(plant CI\\):", lower = "^Lower bound \\(plant CI\\):")
+  }
+  upper_value <- extract_species(bound_patterns[["upper"]], lines)
   
-  lower_line <- grep("^Lower bound:", lines, value = TRUE)
-  lower_value <- as.numeric(strsplit(trimws(strsplit(lower_line, ":")[[1]][[2]]), " ")[[1]][[1]])
+  lower_value <- extract_species(bound_patterns[["lower"]], lines)
+  # (a missing bound line gives NA rather than an error)
   
   # Build output data frame
   result <- data.frame(
@@ -259,7 +292,10 @@ extract_gamma_file <- function(directory, verbose = TRUE) {
   )
   
   if (verbose) {
-    message("Extracted: best estimate = ", best_value, " species")
+    message("Extracted: surrogate best estimate = ", best_value, " species (",
+            report_format, " report format",
+            if (surrogate_floored) "; unfloored value, richness floor was triggered" else "",
+            ")")
   }}
   
   return(result)

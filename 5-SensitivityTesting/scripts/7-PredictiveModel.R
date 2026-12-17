@@ -79,13 +79,63 @@
   # (Section 2a) and is therefore acceptable as a common reference for both subsets.
   fp_levels <- c("FALSE", "TRUE")
 
+  # --- One row per sample dataset --------------------------------------------
+  # Every sample dataset is run under several parameter settings, and its
+  # sampling predictors (comp_*, prop_species, n_grid_cells,
+  # sample_mean_range_size) are identical across those runs. Fitting on all of
+  # them treats one dataset as several independent rows. The models are therefore
+  # fitted on ONE setting per fill_plants level, so each dataset contributes one
+  # row to each model. Defaults = the combination used in production
+  # (AmAni.run.R); change them if the settings comparison in Scripts 5-6 points to
+  # a different combination. The unfiltered table is kept as df_analysis_all.
+  model_settings <- list(
+    fill_animals              = "FALSE",
+    filter_plant_completeness = "none",
+    fit_params                = "amplitude, meanlog, sdlog"
+  )
+  df_analysis_all <- df_analysis
+  keep_setting <- rep(TRUE, nrow(df_analysis))
+  for (setting_name in names(model_settings)) {
+    keep_setting <- keep_setting &
+      as.character(df_analysis[[setting_name]]) %in% model_settings[[setting_name]]
+  }
+  # Completeness-floor runs remove cells before modelling: a separate experiment.
+  if ("completeness_floor" %in% names(df_analysis)) {
+    keep_setting <- keep_setting & is.na(df_analysis$completeness_floor)
+  }
+  df_analysis <- df_analysis[keep_setting, ]
+  rows_per_dataset <- table(df_analysis$input_file, as.character(df_analysis$fill_plants))
+  if (nrow(df_analysis) == 0) {
+    stop("No rows match model_settings; check the values against df_analysis_all.")
+  }
+  if (any(rows_per_dataset > 1)) {
+    stop("Some sample datasets still contribute more than one row per fill_plants ",
+         "level under model_settings: ",
+         paste(rownames(rows_per_dataset)[rowSums(rows_per_dataset > 1) > 0], collapse = ", "))
+  }
+  message("Model rows (one per sample dataset): ",
+          paste0("fill_plants = ", colnames(rows_per_dataset), ": ",
+                 colSums(rows_per_dataset), collapse = "; "),
+          "  [", nrow(df_analysis_all), " rows in the full table; settings: ",
+          paste(names(model_settings), unlist(model_settings), sep = " = ", collapse = ", "), "]")
+
   # Primary DV for the predictive model
   # abs_prop_error: unsigned proportional error — tells "how wrong" the estimate is
   # bias_prop: signed proportional bias — tells "which direction and how far"
-  # Decision: use abs_prop_error as the primary prediction target.
-  # NOTE: confirm this choice matches the downstream use case
-  #   (e.g., if the goal is correction, bias_prop is more appropriate).
-  primary_dv <- "abs_prop_error"
+  # signed_prop_error = (best_estimate - true) / true  (= bias_prop - 1):
+  #   negative -> the surrogate underestimates, positive -> it overestimates.
+  # Decision (2026-12-16): use signed_prop_error as the primary prediction target.
+  # The model is applied downstream to CORRECT the surrogate estimate
+  # (fullGamma = partialGamma / (1 + signed_prop_error); Section 4e and
+  # 2-ModellingAnimals/scripts/utils/SamplingExtensionModel.R), so predictors are
+  # ranked, selected (stepAIC) and fitted on the signed error itself.
+  # (Before that date predictors were selected on abs_prop_error and the selected
+  #  set was only refit on the signed error in Section 4e.)
+  df_analysis$signed_prop_error <- df_analysis$bias_prop - 1
+  primary_dv <- "signed_prop_error"
+  message("Primary DV: ", primary_dv, "  (range ",
+          paste(round(range(df_analysis[[primary_dv]], na.rm = TRUE), 3), collapse = " to "),
+          ")")
 }
 
 
@@ -99,11 +149,19 @@
 # In practice sig_counts is degenerate here — Script 5 fit most per-experiment
 # models with a single FOCAL IV each, so only `sampling_evenness` ever lands in
 # sig_counts. We therefore rank candidates by vi_prop partial eta-squared alone
-# (computed on bias_prop; used as a proxy ordering for abs_prop_error).
+# (computed on bias_prop = signed_prop_error + 1, i.e. on the DV's own scale).
 {
   # --- Exclusion sets -------------------------------------------------------
   # Simulation-only: require the TRUE community, unknowable for real datasets.
-  sim_only <- c("trueSpeciesRichness", "n_species", "cellsPerSpp", "SppPerStartCell")
+  sim_only <- c("trueSpeciesRichness", "n_species", "cellsPerSpp", "SppPerStartCell",
+                # Not offered to the model. comp_*_true: truth-based completeness, kept
+                # for diagnostics when comp_* is Chao1-based. prop_species_total and
+                # chao2_completeness (+ inputs) are analysed in Script 5; remove one from
+                # this list to offer it to the model (the application code in
+                # SamplingExtensionModel.R would then have to supply it too).
+                "comp_mean_true", "comp_sd_true", "comp_spread_true",
+                "prop_species_total", "chao2_completeness",
+                "chao2_S_obs", "chao2_Q1", "chao2_Q2")
 
   # Entirely-NA placeholder columns (unused legacy range-size fields).
   allNA <- names(df_analysis)[sapply(df_analysis, function(x) all(is.na(x)))]
@@ -121,6 +179,7 @@
                "delta_meanlog_status", "estimate_direction", "organism_group",
                "prop_sites", "sampling_fraction",
                "bias_magn", "bias_prop", "abs_error", "abs_prop_error",
+               "signed_prop_error",
                "fill_plants", "fill_animals", "filter_plant_completeness",
                "fill_interaction", "clustering_label",
                "sample_endemism_min", "sample_endemism_max")
@@ -137,6 +196,11 @@
   #     known simulated community. For a real dataset they are NOT directly
   #     observed and would need estimation (e.g. Chao-style completeness,
   #     estimated species pool). Flagged as "proxy (estimable)".
+  #   UPDATE 2026-12-16: comp_* are supplied by Script 5 in ESTIMATED form (per-cell
+  #   Chao1 completeness, computed with the animal model's own functions) when the
+  #   sample carries n_records (abundance-based sampling); see the
+  #   completeness_source column. prop_species remains the KNOWN value from the
+  #   sampler; on real data the animal model puts Chao2 completeness in its place.
   proxy_ivs <- c("comp_mean", "comp_sd", "comp_spread", "prop_species")
   candidate_meta <- data.frame(
     iv           = candidate_ivs,
@@ -222,7 +286,7 @@
 
 ## 2a. Select the 3 predictors ----
 # Rank final_candidates by vi_prop partial eta-squared (pooled-data proxy for
-# abs_prop_error importance). The same top-3 set is used as a starting point
+# signed_prop_error importance). The same top-3 set is used as a starting point
 # for both fill_plants subsets; within-subset importance is re-examined in 2b.
 {
   rank_df <- candidate_meta[candidate_meta$iv %in% final_candidates,
@@ -352,16 +416,17 @@
     message("Saved: ", fname)
   }
 
-  # NOTE: abs_prop_error is bounded (0, 1) and right-skewed by construction.
+  # NOTE: signed_prop_error is bounded below at -1 (an estimate of zero species)
+  # and unbounded above, so it is right-skewed whenever some runs overestimate.
   # If Q-Q plots show heavy tails or Scale-Location shows a rising trend,
-  # consider re-fitting with a Gamma GLM (log link) in Section 3:
-  #   glm(abs_prop_error ~ ..., family = Gamma(link = "log"))
+  # one option is to model the log ratio log(best_estimate / true) in Section 3:
+  #   lm(log1p(signed_prop_error) ~ ...)   (a Gamma GLM no longer applies: the DV is signed)
 }
 
 
 ## 2d. 3D visualisation (placeholder — requires plotly or rgl) ----
 # Continuous × continuous × continuous → use plotly response surface.
-# IV1 (comp_spread) on x, IV2 (comp_mean) on y, z = predicted abs_prop_error.
+# IV1 (comp_spread) on x, IV2 (comp_mean) on y, z = predicted signed_prop_error.
 # IV3 (prop_species) shown via colour of observed points and surface sliders.
 # Run this block interactively; static PNG fallback saved for manuscript.
 {
@@ -550,8 +615,8 @@
            width = 10, height = 8, dpi = 150)
   }
 
-  # NOTE: abs_prop_error is bounded in (0,1). If diagnostics show strong
-  # heteroscedasticity, refit as Gamma(link="log") and compare.
+  # NOTE: signed_prop_error is bounded below at -1. If diagnostics show strong
+  # heteroscedasticity, refit on log1p(signed_prop_error) and compare.
 }
 
 
@@ -588,7 +653,7 @@
       is.na(sd_iv), "",
       paste0("+1 SD in ", raw_iv, " -> ",
              round(sm[, "Estimate"] * 100, 2),
-             " pp change in expected abs_prop_error"))
+             " pp change in expected ", primary_dv))
     rownames(tbl) <- NULL
     coef_table_list[[fp]] <- tbl
 
@@ -607,8 +672,8 @@
 # =============================================================================
 # SECTION 4: PREDICTION FUNCTION AND WORKED EXAMPLES ----
 
-# Uses model_final (full 8-var model for fill_plants = FALSE; stepAIC+override
-# 5-var model for TRUE). We keep the full FALSE model for PREDICTION ACCURACY.
+# Uses model_final: the stepAIC-selected model for each fill_plants level, with
+# the comp_mean override. Which predictors survive is re-determined at each refit.
 # CAVEAT: the completeness-family predictors are jointly collinear (VIF > 10 in
 # the FALSE model), so INDIVIDUAL coefficients are unstable and must NOT be read
 # as marginal effects — the model is fit-for-purpose for prediction only.
@@ -662,7 +727,7 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 
   pr <- predict(fit, newdata = scaled, interval = interval, level = level)
   data.frame(fill_plants = fill_plants,
-             pred_abs_prop_error = round(pr[, "fit"], 4),
+             pred_signed_prop_error = round(pr[, "fit"], 4),
              lwr = round(pr[, "lwr"], 4),
              upr = round(pr[, "upr"], 4))
 }
@@ -690,7 +755,7 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
     cbind(examples[, "scenario", drop = FALSE],
           predict_missing_prop(examples[, ext_ivs], fill_plants = fp))
   }))
-  message("\n----- Worked examples (predicted abs_prop_error + 95% PI) -----")
+  message("\n----- Worked examples (predicted signed_prop_error + 95% PI) -----")
   print(worked)
 
   # Example 4 — real Peruvian Blattodea (roach) dataset.
@@ -729,14 +794,14 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
   }))
 
   print(
-    ggplot(sweep_df, aes(prop_species, pred_abs_prop_error, color = fill_plants)) +
+    ggplot(sweep_df, aes(prop_species, pred_signed_prop_error, color = fill_plants)) +
       geom_ribbon(aes(ymin = lwr, ymax = upr, fill = fill_plants),
                   alpha = 0.15, color = NA) +
       geom_line(linewidth = 1) +
       scale_color_manual(values = c("FALSE" = "grey40", "TRUE" = "#1b9e77")) +
       scale_fill_manual(values = c("FALSE" = "grey40", "TRUE" = "#1b9e77")) +
       labs(x = "prop_species (community representation)",
-           y = "Predicted abs_prop_error",
+           y = "Predicted signed_prop_error",
            title = "Sensitivity: predicted error vs prop_species",
            subtitle = "Other IVs held at training median; band = 95% prediction interval") +
       theme_minimal(base_size = 11)
@@ -755,11 +820,13 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 # --- IV mapping (results column -> model IV) and transforms --------------------
 #   prop_species           -> prop_species            (as-is)
 #   ratio_sdlog            -> ratio_sdlog             (as-is)
-#   n_grid_cells           -> n_grid_cells            (LOG: training used log)
+#   n_grid_cells           -> n_grid_cells            (already LOG in df_analysis)
 #   sample_mean_range_size -> sample_mean_range_size  (as-is)
 #   delta_meanlog          -> delta_meanlog           (as-is)
-#   comp_spread/comp_mean/comp_sd  constructed from sampling_evenness,
-#     prop_species, and completeness_floor (see build_comp_stats()).
+#   comp_spread/comp_mean/comp_sd  -> taken as-is from df_analysis, i.e. the SAME
+#     values the models were trained on. (Until 2026-12-16 this section read
+#     p_comparison_results.csv and rebuilt them from the sampling design with
+#     build_comp_stats(), which did not match the training predictors.)
 # Only n_grid_cells is log-transformed: training-vs-results ranges match under
 # log (log(6) = 1.792, log(2000) = 7.601); every other numeric IV is on native
 # scale. The comp_* stats live on the [0, 1] completeness scale (never logged).
@@ -767,12 +834,12 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 # are passed here in raw (pre-scaling but post-log) units.
 #
 # --- Signed error DV and inverting to a species count -------------------------
-# The original models were fit to abs_prop_error = |best_estimate - true| / true,
-# which cannot separate over- from under-estimates. Here we REFIT each of the two
-# final models to a SIGNED proportional error, reusing the same selected
-# predictors per fill_plants level:
+# model_final is fitted directly to the SIGNED proportional error (primary_dv; see
+# SETUP), so predictor selection and the fitted model share one target. (Before
+# 2026-12-16 predictors were selected on abs_prop_error, which cannot separate over-
+# from under-estimates, and only refit on the signed error here.) The target is:
 #     signed_prop_error = (best_estimate - true) / true   (= bias_magn / true).
-# So abs_prop_error = |signed_prop_error|. This inverts to:
+# This inverts to:
 #     total_expected = best_estimate / (1 + predicted_signed_prop_error).
 # Negative predicted error -> overestimate (total < best_estimate); positive ->
 # underestimate (total > best_estimate). Because total decreases in the signed
@@ -780,6 +847,9 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 # Rows implying non-positive true richness (1 + error <= 0) are flagged NA.
 
 #' Construct completeness summary stats from the sampling design
+#'
+#' NO LONGER USED by this script (see the IV-mapping note above); kept for
+#' reference.
 #'
 #' Builds the three completeness predictors (comp_mean, comp_spread, comp_sd)
 #' that the models expect but that are not stored directly in the results table.
@@ -834,9 +904,11 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
 
 {
   verbose <- TRUE
-  fp_results <- file.path(results_folder, "p_comparison_results.csv")
-  if (verbose) message("Loading simulation results: ", fp_results)
-  res_sim <- as.data.frame(fread(fp_results))
+  fp_results <- file.path(results_folder, "p_df_analysis.csv")
+  if (verbose) message("Scoring the analysis table already in memory (", fp_results, ")")
+  # df_analysis holds every predictor exactly as the models saw it (n_grid_cells
+  # and trueSpeciesRichness on the log scale).
+  res_sim <- as.data.frame(df_analysis)
 
   # Keep only rows that map to one of the two fitted models and have an estimate.
   keep <- res_sim$fill_plants %in% fp_levels & !is.na(res_sim$best_estimate)
@@ -845,11 +917,13 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
     message("Dropping ", n_drop, " row(s) with NA fill_plants / best_estimate ",
             "(no matching model).")
   res_pred <- res_sim[keep, ]
+  # Back to a species count for the output table and the reference line below
+  res_pred$trueSpeciesRichness <- exp(res_pred$trueSpeciesRichness)
 
-  # Construct the three completeness predictors from the sampling design.
-  comp <- build_comp_stats(res_pred$sampling_evenness,
-                           res_pred$prop_species,
-                           res_pred$completeness_floor)
+  # Completeness predictors: the training values, straight from df_analysis.
+  comp <- res_pred[, c("comp_mean", "comp_spread", "comp_sd")]
+  # (previously: build_comp_stats(sampling_evenness, prop_species,
+  #  completeness_floor) on the design values in p_comparison_results.csv)
 
   # Assemble raw (pre-scaling) IVs in the units the models were trained on.
   newdata <- data.frame(
@@ -857,14 +931,18 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
     comp_mean              = comp$comp_mean,
     prop_species           = res_pred$prop_species,
     ratio_sdlog            = res_pred$ratio_sdlog,
-    n_grid_cells           = log(res_pred$n_grid_cells),
+    n_grid_cells           = res_pred$n_grid_cells,   # already log-transformed
     comp_sd                = comp$comp_sd,
     sample_mean_range_size = res_pred$sample_mean_range_size,
     delta_meanlog          = res_pred$delta_meanlog
   )
 
-  # Refit the two final models on the SIGNED proportional error, reusing each
-  # model's selected predictors (only the DV changes).
+  # model_final already targets the signed proportional error, so this refit is
+  # redundant by construction. It is kept as a consistency check (the DV is
+  # recomputed from bias_magn and the log-scale true richness and must reproduce
+  # model_final exactly) and because SamplingExtensionModel.R loads the object
+  # saved under the name model_signed (p_model_signed.rds).
+  stopifnot(identical(primary_dv, "signed_prop_error"))
   model_signed <- list()
   for (fp in fp_levels) {
     train_fp <- df_ext[[fp]]
@@ -872,7 +950,9 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
     rhs   <- attr(terms(model_final[[fp]]), "term.labels")
     fml_s <- reformulate(rhs, response = "signed_prop_error")
     model_signed[[fp]] <- lm(fml_s, data = train_fp)
-    if (verbose) message("Refit signed model | fill_plants = ", fp,
+    # Same DV, predictors and rows as model_final -> coefficients must match.
+    stopifnot(isTRUE(all.equal(coef(model_signed[[fp]]), coef(model_final[[fp]]))))
+    if (verbose) message("Signed model (matches model_final) | fill_plants = ", fp,
                          "  (adj R\u00b2 = ",
                          round(summary(model_signed[[fp]])$adj.r.squared, 3), ")")
   }
@@ -1009,8 +1089,8 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   df_analysis_pred <- do.call(rbind, lapply(fp_levels, function(fp) {
     d <- df_ext[[fp]]
     d$model_fill_plants     <- fp
-    d$pred_abs_prop_error   <- as.numeric(fitted(model_final[[fp]]))
-    d$resid_abs_prop_error  <- as.numeric(residuals(model_final[[fp]]))
+    d[[paste0("pred_", primary_dv)]]  <- as.numeric(fitted(model_final[[fp]]))
+    d[[paste0("resid_", primary_dv)]] <- as.numeric(residuals(model_final[[fp]]))
     d
   }))
   fwrite(df_analysis_pred, file.path(results_folder, "p_df_analysis_predictions.csv"))
@@ -1030,10 +1110,10 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   #
   #
   # --- On applying the model to counts ---
-  # • The model predicts abs_prop_error (a proportion), not a species count.
-  #   To estimate the number of missing species:
-  #     n_missing_est ≈ round(predicted_abs_prop_error × observed_richness)
-  #   This approximation assumes the error is symmetric around the estimate;
-  #   check bias_prop to confirm direction before applying.
+  # • The model predicts signed_prop_error = (estimate - true) / true, not a species count.
+  #   To convert a surrogate estimate to total expected richness (Section 4e):
+  #     total_expected = surrogate_estimate / (1 + predicted_signed_prop_error)
+  #   Applied to real data by extend_richness_from_sampling() in
+  #   2-ModellingAnimals/scripts/utils/SamplingExtensionModel.R.
   #
 }

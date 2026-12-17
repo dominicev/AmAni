@@ -37,8 +37,8 @@ source(file.path(project_root, "2-ModellingAnimals", "scripts", "utils", "comput
 # (5-IDParamSens.2.R: df$n_grid_cells <- log(df$n_grid_cells)), so it is given
 # here as a raw cell count and log()'d internally before scaling. All other
 # predictors (comp_*, prop_species, ratio_sdlog, delta_meanlog,
-# sample_mean_range_size) enter the model untransformed. The extrapolation
-# warning flags inputs that fall outside the training range.
+# sample_mean_range_size) enter the model untransformed. Inputs outside the
+# training range are clamped to its bounds (with a warning), not extrapolated.
 # =============================================================================
 
 # Model predictors that were log-transformed in training (natural log).
@@ -100,22 +100,40 @@ extend_richness_from_sampling <- function(
     newdata[[v]] <- rep_len(val, n_row)
   }
 
-  # Standardize with training mean/sd; flag extrapolation beyond training range.
+  # Standardize with training mean/sd. A predictor outside the training range is
+  # clamped to the nearest training bound instead of being extrapolated: the
+  # linear fit is unvalidated beyond the range, so the prediction is held at its
+  # boundary value. Applies to every dataset; clamped predictors are reported in
+  # a warning and in the clamped_ivs column of the result.
   scaled  <- data.frame(row.names = seq_len(n_row))
-  warn_iv <- character(0)
+  clamped_iv <- character(0)
+  # Predictors the fitted model actually uses (stepAIC may have dropped some);
+  # only these are reported, since clamping an unused predictor changes nothing.
+  model_ivs  <- sub("_s$", "", all.vars(stats::delete.response(stats::terms(fit))))
   for (v in ext_ivs) {
     m  <- sp$mean[sp$iv == v]
     s  <- sp$sd[sp$iv == v]
     lo <- min(train_fp[[v]], na.rm = TRUE)
     hi <- max(train_fp[[v]], na.rm = TRUE)
-    if (any(newdata[[v]] < lo | newdata[[v]] > hi, na.rm = TRUE))
-      warn_iv <- c(warn_iv, v)
+    out_of_range <- !is.na(newdata[[v]]) & (newdata[[v]] < lo | newdata[[v]] > hi)
+    if (any(out_of_range)) {
+      if (v %in% model_ivs) {
+        clamped_iv <- c(clamped_iv, sprintf(
+          "%s: %s -> [%s, %s]", v,
+          paste(signif(unique(newdata[[v]][out_of_range]), 4), collapse = ", "),
+          signif(lo, 4), signif(hi, 4)
+        ))
+      }
+      newdata[[v]] <- pmin(pmax(newdata[[v]], lo), hi)
+    }
+    # newdata[[v]] now holds the (possibly clamped) value used for scaling
     scaled[[paste0(v, "_s")]] <- (newdata[[v]] - m) / s
   }
-  if (length(warn_iv))
-    warning("Extrapolation: input(s) outside training range for ",
-            paste(warn_iv, collapse = ", "),
-            " (fill_Plants = ", fp, "). Prediction is unreliable.")
+  if (length(clamped_iv))
+    warning("Sampling extension model: predictor(s) outside the training range ",
+            "were clamped to its bounds (model scale; n_grid_cells is log) - ",
+            paste(clamped_iv, collapse = "; "),
+            " (fill_Plants = ", fp, ").", call. = FALSE)
 
   pr <- predict(fit, newdata = scaled, interval = interval, level = level)
 
@@ -153,7 +171,10 @@ extend_richness_from_sampling <- function(
     signed_prop_error = round(pr[, "fit"], 4),
     fullGamma         = full_fit,
     fullGamma_lwr     = full_lwr,   # lower richness bound (>= partialGamma)
-    fullGamma_upr     = full_upr    # upper richness bound (TRUE: <= 5x pg)
+    fullGamma_upr     = full_upr,   # upper richness bound (TRUE: <= 5x pg)
+    # model predictors clamped to the training range ("" if none)
+    clamped_ivs       = paste(clamped_iv, collapse = "; "),
+    stringsAsFactors  = FALSE
   )
 }
 
