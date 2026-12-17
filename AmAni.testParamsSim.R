@@ -67,6 +67,38 @@ length(files_full_sub)
 sim_output_prefix <- "p2_"
 sim_output_root   <- paste0("./", sim_output_prefix, "output/")
 
+#' Short token that identifies one sample file in run-folder names
+#'
+#' Run folders used to be named from the design and the parameter set only, so
+#' two sample files of the same design (replicates, which differ only in the
+#' timestamp of their file name) shared one folder: the second was run over the
+#' first and the scrape gave both files the same model result. The token makes
+#' every sample file's folders unique. It is the file's timestamp
+#' (...sample_YYYYMMDD_HHMMSS.RData) as seconds since 2026-01-01 in base 36,
+#' prefixed with "s" - short, because the full timestamp would push paths past
+#' the Windows 260-character limit.
+#'
+#' @param sample_file Character. Path or name of one sample .RData file.
+#' @return Character token, e.g. "sk3f9a".
+sample_file_token <- function(sample_file) {
+  file_name <- basename(sample_file)
+  stamp <- sub("^.*\\.sample_([0-9]{8}_[0-9]{6})\\.RData$", "\\1", file_name)
+  if (identical(stamp, file_name)) {
+    stop("Cannot read a YYYYMMDD_HHMMSS timestamp from sample file name: ", file_name)
+  }
+  seconds <- as.numeric(difftime(as.POSIXct(stamp, format = "%Y%m%d_%H%M%S", tz = "UTC"),
+                                 as.POSIXct("2026-01-01", tz = "UTC"), units = "secs"))
+  if (is.na(seconds) || seconds < 0) stop("Unusable timestamp in sample file name: ", file_name)
+  base36_digits <- c(0:9, letters)
+  token <- character(0)
+  repeat {
+    token   <- c(base36_digits[seconds %% 36 + 1], token)
+    seconds <- seconds %/% 36
+    if (seconds == 0) break
+  }
+  paste0("s", paste(token, collapse = ""))
+}
+
 #' Has this simulation run already produced a gamma report?
 #'
 #' run_animal_model() appends customOutputFolderSuffix to the organism folder,
@@ -258,6 +290,7 @@ for (t in seq_len(nrow(run_specs))) {
     folder_name <- paste0("sim_", unique(df$scenario), "_", 
                           if(length(fnElem)==7){ fnElem[3]}
                              else {fnElem[4]}
+                          , "_", sample_file_token(files_full_sub[fn])  # unique per sample file
                           , "_",toString(set))
     target_dir  <- file.path(animal.dir, folder_name)
     
@@ -464,6 +497,7 @@ for (fn in sens_idx) {
     base_folder <- paste0("sim_", unique(df$scenario), "_", 
                           if(length(fnElem)==7){ fnElem[3]}
                           else {fnElem[4]}
+                          , "_", sample_file_token(files_full_sub[fn])  # unique per sample file
                           , "_",toString(set))
     
     # --- Sweep each minimum per-cell completeness floor ---------------------
@@ -622,7 +656,9 @@ for (fn in seq_along(files_full_sub)) {
     list_idx <- list_idx + 1
   
   # 1. Build the folder name and target directory path
-  folder_name <- paste0("sim_", unique(df$scenario), "_", test_name_fromFile, "_", toString(set))
+  # Same naming as the run loop, including the per-sample-file token
+  folder_name <- paste0("sim_", unique(df$scenario), "_", test_name_fromFile, "_",
+                        sample_file_token(files_full_sub[fn]), "_", toString(set))
   target_dir  <- file.path(animal.dir, folder_name)
   
   # 2. Build the full file path where the CSV will live
@@ -771,7 +807,7 @@ for (fn in seq_along(files_full_sub)) {
   # cells before and after filtering.
   comp_base_folder <- paste0("sim_", unique(df$scenario), "_",
                              if (length(fnElem) == 7) fnElem[3] else fnElem[4],
-                             "_comp")
+                             "_", sample_file_token(files_full_sub[fn]), "_comp")
 
   # TRUE per-cell completeness for this dataset; the full cell count is the
   # pre-filter total, and each floor determines how many cells survive.

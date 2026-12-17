@@ -36,13 +36,24 @@ source(file.path(project_root, "2-ModellingAnimals", "scripts", "utils", "comput
 # only model predictor that was log-transformed during training
 # (5-IDParamSens.2.R: df$n_grid_cells <- log(df$n_grid_cells)), so it is given
 # here as a raw cell count and log()'d internally before scaling. All other
-# predictors (comp_*, prop_species, ratio_sdlog, delta_meanlog,
+# predictors (comp_*, chao2_completeness, ratio_sdlog, delta_meanlog,
 # sample_mean_range_size) enter the model untransformed. Inputs outside the
 # training range are clamped to its bounds (with a warning), not extrapolated.
 # =============================================================================
 
 # Model predictors that were log-transformed in training (natural log).
 .p_log_ivs <- c("n_grid_cells")
+
+# PREDICTOR NAMES (2026-12-17). Models retrained from that date use
+#   chao2_completeness : regional Chao2 completeness (grid cells as incidence units)
+#   comp_median        : median per-cell completeness
+# in place of prop_species and comp_mean. Which predictors are needed is read
+# from p_model_scale_params.csv, so this function serves either vintage:
+#   * a model that still lists prop_species is given chao2_completeness (the
+#     value that was always passed in that slot on real data);
+#   * a model that still lists comp_mean is given the comp_mean argument.
+# A predictor the fitted model needs but the caller did not supply is filled
+# with its training median AND reported in a warning.
 
 .p_results_dir <- file.path(project_root, "5-SensitivityTesting", "results")
 p_model_final  <- readRDS(file.path(.p_results_dir, "p_model_final.rds"))
@@ -57,16 +68,19 @@ p_train_data   <- as.data.frame(
 extend_richness_from_sampling <- function(
     partialGamma,
     comp_spread            = NULL,
-    comp_mean              = NULL,
-    prop_species           = NULL,
+    comp_median            = NULL,
+    chao2_completeness     = NULL,
     ratio_sdlog            = .amani_ratio_sdlog,
     n_grid_cells           = NULL,
     comp_sd                = NULL,
-    sample_mean_range_size = .amani_delta_meanlog,
+    sample_mean_range_size = NULL,
     delta_meanlog          = NULL,
     fill_Plants            = .amani_fill_plants,
     interval               = c("prediction", "confidence"),
-    level                  = 0.95) {
+    level                  = 0.95,
+    # Legacy predictors, used only by models trained before 2026-12-17
+    comp_mean              = NULL,
+    prop_species           = NULL) {
 
   interval <- match.arg(interval)
   fp       <- if (isTRUE(fill_Plants)) "TRUE" else "FALSE"
@@ -77,7 +91,11 @@ extend_richness_from_sampling <- function(
 
   # Supplied predictors in raw natural units; NULL -> training median for this level.
   supplied <- list(
-    comp_spread = comp_spread, comp_mean = comp_mean, prop_species = prop_species,
+    comp_spread = comp_spread, comp_median = comp_median,
+    chao2_completeness = chao2_completeness,
+    # Legacy names: prop_species was always fed Chao2 completeness on real data
+    comp_mean = comp_mean,
+    prop_species = if (is.null(prop_species)) chao2_completeness else prop_species,
     ratio_sdlog = ratio_sdlog, n_grid_cells = n_grid_cells, comp_sd = comp_sd,
     sample_mean_range_size = sample_mean_range_size, delta_meanlog = delta_meanlog
   )
@@ -93,11 +111,23 @@ extend_richness_from_sampling <- function(
   n_row <- max(length(partialGamma),
                vapply(supplied, length, integer(1)))
 
+  # Predictors the fitted model actually uses (stepAIC may have dropped some)
+  model_ivs  <- sub("_s$", "", all.vars(stats::delete.response(stats::terms(fit))))
+  missing_iv <- character(0)
   newdata <- data.frame(row.names = seq_len(n_row))
   for (v in ext_ivs) {
     val <- supplied[[v]]
-    if (is.null(val)) val <- stats::median(train_fp[[v]], na.rm = TRUE)
+    if (is.null(val)) {
+      if (v %in% model_ivs) missing_iv <- c(missing_iv, v)
+      val <- stats::median(train_fp[[v]], na.rm = TRUE)
+    }
     newdata[[v]] <- rep_len(val, n_row)
+  }
+
+  if (length(missing_iv)) {
+    warning("Sampling extension model: predictor(s) used by the fitted model were not ",
+            "supplied and were set to their training median - ",
+            paste(missing_iv, collapse = ", "), " (fill_Plants = ", fp, ").", call. = FALSE)
   }
 
   # Standardize with training mean/sd. A predictor outside the training range is
@@ -107,8 +137,8 @@ extend_richness_from_sampling <- function(
   # a warning and in the clamped_ivs column of the result.
   scaled  <- data.frame(row.names = seq_len(n_row))
   clamped_iv <- character(0)
-  # Predictors the fitted model actually uses (stepAIC may have dropped some);
-  # only these are reported, since clamping an unused predictor changes nothing.
+  # Only predictors the fitted model uses (model_ivs, as defined above) are
+  # reported, since clamping an unused predictor changes nothing.
   model_ivs  <- sub("_s$", "", all.vars(stats::delete.response(stats::terms(fit))))
   for (v in ext_ivs) {
     m  <- sp$mean[sp$iv == v]

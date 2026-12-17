@@ -334,6 +334,7 @@ load_sample_dataset <- function(input_file,
 compute_completeness_stats <- function(completeness_computed) {
   list(
     comp_mean   = mean(completeness_computed$completeness),
+    comp_median = stats::median(completeness_computed$completeness),
     comp_sd     = sd(completeness_computed$completeness),
     comp_spread = max(completeness_computed$completeness) - min(completeness_computed$completeness)
   )
@@ -391,6 +392,7 @@ compute_estimated_completeness <- function(occ_data,
   list(
     has_counts         = has_counts,
     comp_mean          = mean(comp),
+    comp_median        = stats::median(comp),
     comp_sd            = sd(comp),
     comp_spread        = max(comp) - min(comp),
     chao2_completeness = chao2_result$completeness,
@@ -419,11 +421,16 @@ completeness_lookup <- do.call(rbind, lapply(unique_files, function(fname) {
   data.frame(
     input_file  = fname,
     comp_mean   = if (use_chao1) est_stats$comp_mean   else comp_stats$comp_mean,
+    # Median per-cell completeness: the per-cell predictor of the extension model
+    # (more robust than the mean to small, noisy cells). comp_mean is kept for
+    # the analyses in this script and in Script 6.
+    comp_median = if (use_chao1) est_stats$comp_median else comp_stats$comp_median,
     comp_sd     = if (use_chao1) est_stats$comp_sd     else comp_stats$comp_sd,
     comp_spread = if (use_chao1) est_stats$comp_spread else comp_stats$comp_spread,
     completeness_source = if (use_chao1) "Chao1 per cell (as in the animal model)"
                           else "true completeness (sample has no abundances)",
     comp_mean_true      = comp_stats$comp_mean,
+    comp_median_true    = comp_stats$comp_median,
     comp_sd_true        = comp_stats$comp_sd,
     comp_spread_true    = comp_stats$comp_spread,
     chao2_completeness  = est_stats$chao2_completeness,
@@ -450,10 +457,11 @@ message("Columns added. NAs in comp_mean: ",
 # Register completeness stats as IVs for the sensitivity analysis. Done here
 # (rather than in the STEP 1 my_treatments definition) because these columns
 # only exist after the merge above; the earlier intersect() would drop them.
-# prop_species stays the KNOWN proportion of species sampled (the sampler's value,
+# prop_species stays the sampler's per-cell completeness setting (a design value,
 # from the sample summary). Chao2 completeness, the regional ESTIMATE the animal
 # model computes on real data, is added as its own parameter (chao2_completeness)
-# so accuracy can be examined against it alongside prop_species.
+# so accuracy can be examined against it. In the extension model (Script 7) it
+# REPLACES prop_species as the regional-completeness predictor.
 if (!"chao2_completeness" %in% names(df_analysis)) {
   stop("chao2_completeness is missing: the completeness lookup above did not run.")
 }
@@ -466,7 +474,7 @@ message("chao2_completeness range ",
         "; correlation between them ", round(chao2_vs_known, 2), ". comp_* source: ",
         paste(names(table(df_analysis$completeness_source)), collapse = " | "))
 
-my_treatments <- unique(c(my_treatments, "comp_mean", "comp_sd", "comp_spread",
+my_treatments <- unique(c(my_treatments, "comp_mean", "comp_median", "comp_sd", "comp_spread",
                           "chao2_completeness"))
 message("Final IV set (", length(my_treatments), "): ",
         paste(my_treatments, collapse = ", "))
@@ -1298,7 +1306,8 @@ for (dv in c("abs_error", "abs_prop_error")) {
 new_param_vars <- c("fill_plants", "fill_animals", "filter_plant_completeness", "fit_params")
 
 # Continuous new parameters -> linear-model treatment (loop 6c-cont).
-continuous_param_vars <- c("comp_mean", "comp_sd", "comp_spread", "completeness_floor", "n_cells_filtered" )
+continuous_param_vars <- c("comp_mean", "comp_median", "comp_sd", "comp_spread", "chao2_completeness",
+                           "completeness_floor", "n_cells_filtered" )
 
 # --- 6a. Success/failure rates by new parameter combinations ---
 fill_filter_vars <- c("fill_plants", "fill_animals", "filter_plant_completeness")

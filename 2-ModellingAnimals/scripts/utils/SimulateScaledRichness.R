@@ -918,13 +918,17 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
     comp <- cell_statistics[[2]]$completeness
 
     comp_spread            <- max(comp) - min(comp)
+    # comp_median is the per-cell completeness predictor of models trained from
+    # 2026-12-17 (more robust to small, noisy cells); comp_mean is still computed
+    # because models trained before that date use it.
+    comp_median            <- stats::median(comp)
     comp_mean              <- mean(comp)
     comp_sd                <- sd(comp)
-    # prop_species: overall (regional) proportion of species sampled,
+    # chao2_completeness: overall (regional) proportion of species sampled,
     # estimated via Chao2 using grid cells as incidence sampling units
     # (rather than a per-cell aggregate like median completeness).
     chao2_result            <- compute_chao2_completeness(cell_statistics$spp_abund)
-    prop_species            <- chao2_result$completeness
+    chao2_completeness      <- chao2_result$completeness
     n_grid_cells           <- length(unique(occ_data$grid_id))
     # weighted.mean over the frequency table gives one mean per species (equivalent
     # to mean(morphotype_grid_counts$num_grid_cells)); mean() on the data.frame would fail
@@ -938,8 +942,8 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
     samplingModelResult <- extend_richness_from_sampling(
       partialGamma           = partialGamma,
       comp_spread            = comp_spread,
-      comp_mean              = comp_mean,
-      prop_species           = prop_species,
+      comp_mean              = comp_mean, comp_median = comp_median,
+      chao2_completeness     = chao2_completeness,
       comp_sd                = comp_sd,
       n_grid_cells           = n_grid_cells,
       sample_mean_range_size = sample_mean_range_size,
@@ -987,8 +991,9 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
       data.frame(
         comp_completeness_method = .ssr_comp_method,
         comp_spread            = comp_spread,
-        comp_mean              = comp_mean,
-        prop_species_used      = prop_species,
+        comp_mean              = comp_mean, comp_median = comp_median,
+        chao2_completeness     = chao2_completeness,
+        prop_species_used      = chao2_completeness,   # same value under its old report name
         prop_species_method    = "Chao2",
         prop_species_chao2_Sobs  = chao2_result$S_obs,
         prop_species_chao2_Q1    = chao2_result$Q1,
@@ -1011,8 +1016,8 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
       samplingModelResult$fullGamma_upr
     ))
     message(sprintf(
-      "  prop_species (Chao2, regional): %.3f (S_obs = %d, Q1 = %d, Q2 = %d, m = %d grid cells, S_Chao2 = %.1f)",
-      prop_species, chao2_result$S_obs, chao2_result$Q1, chao2_result$Q2,
+      "  chao2_completeness (regional): %.3f (S_obs = %d, Q1 = %d, Q2 = %d, m = %d grid cells, S_Chao2 = %.1f)",
+      chao2_completeness, chao2_result$S_obs, chao2_result$Q1, chao2_result$Q2,
       chao2_result$m, chao2_result$chao2
     ))
 

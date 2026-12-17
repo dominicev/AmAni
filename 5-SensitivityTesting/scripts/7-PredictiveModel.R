@@ -155,12 +155,16 @@
   # Simulation-only: require the TRUE community, unknowable for real datasets.
   sim_only <- c("trueSpeciesRichness", "n_species", "cellsPerSpp", "SppPerStartCell",
                 # Not offered to the model. comp_*_true: truth-based completeness, kept
-                # for diagnostics when comp_* is Chao1-based. prop_species_total and
-                # chao2_completeness (+ inputs) are analysed in Script 5; remove one from
+                # for diagnostics when comp_* is Chao1-based. prop_species_total (the
+                # truth Chao2 estimates) and the Chao2 inputs are diagnostics; remove one from
                 # this list to offer it to the model (the application code in
                 # SamplingExtensionModel.R would then have to supply it too).
                 "comp_mean_true", "comp_sd_true", "comp_spread_true",
-                "prop_species_total", "chao2_completeness",
+                "prop_species_total", "comp_median_true",
+                # Superseded as model predictors (2026-12-17): prop_species is a
+                # sampler setting with no counterpart in real data, replaced by
+                # chao2_completeness; comp_mean is replaced by comp_median.
+                "prop_species", "comp_mean",
                 "chao2_S_obs", "chao2_Q1", "chao2_Q2")
 
   # Entirely-NA placeholder columns (unused legacy range-size fields).
@@ -201,7 +205,10 @@
   #   sample carries n_records (abundance-based sampling); see the
   #   completeness_source column. prop_species remains the KNOWN value from the
   #   sampler; on real data the animal model puts Chao2 completeness in its place.
-  proxy_ivs <- c("comp_mean", "comp_sd", "comp_spread", "prop_species")
+  #   UPDATE 2026-12-17: the regional predictor is now chao2_completeness and the
+  #   per-cell location predictor comp_median, both computed with the same
+  #   functions the animal model uses on real data.
+  proxy_ivs <- c("comp_median", "comp_sd", "comp_spread", "chao2_completeness")
   candidate_meta <- data.frame(
     iv           = candidate_ivs,
     source       = "main_effect",
@@ -426,7 +433,7 @@
 
 ## 2d. 3D visualisation (placeholder — requires plotly or rgl) ----
 # Continuous × continuous × continuous → use plotly response surface.
-# IV1 (comp_spread) on x, IV2 (comp_mean) on y, z = predicted signed_prop_error.
+# IV1 on x, IV2 on y (the two top-ranked predictors), z = predicted signed_prop_error.
 # IV3 (prop_species) shown via colour of observed points and surface sliders.
 # Run this block interactively; static PNG fallback saved for manuscript.
 {
@@ -518,17 +525,21 @@
   # Treatment contrasts so fill_plantsTRUE is interpreted vs the FALSE reference.
   contrasts(pooled$fill_plants) <- contr.treatment(2)
 
+  # Predictor whose slope is allowed to differ between fill_plants levels (H1).
+  # Was prop_species; now the regional-completeness predictor that replaced it.
+  h1_iv <- "chao2_completeness"
+  stopifnot(h1_iv %in% ext_ivs)
   fml_pool <- as.formula(paste0(
     primary_dv, " ~ ", paste0(ext_ivs, "_s", collapse = " + "),
-    " + fill_plants + fill_plants:prop_species_s"
+    " + fill_plants + fill_plants:", h1_iv, "_s"
   ))
   model_pooled_int <- lm(fml_pool, data = pooled)
 
   message("\n===== Pooled model + H1 interaction  (n = ", nrow(pooled), ") =====")
   message("adj. R\u00b2 = ", round(summary(model_pooled_int)$adj.r.squared, 3))
-  print(car::Anova(model_pooled_int, type = "III")["prop_species_s:fill_plants", ])
-  message("Interaction beta (prop_species_s:fill_plantsTRUE) = ",
-          round(coef(model_pooled_int)["prop_species_s:fill_plants2"], 4))
+  print(car::Anova(model_pooled_int, type = "III")[paste0(h1_iv, "_s:fill_plants"), ])
+  message("Interaction beta (", h1_iv, "_s:fill_plantsTRUE) = ",
+          round(coef(model_pooled_int)[paste0(h1_iv, "_s:fill_plants2")], 4))
 }
 
 
@@ -548,11 +559,12 @@
     mF <- model_ext[[fp]]
     mS <- MASS::stepAIC(mF, direction = "backward", trace = FALSE)
 
-    # Biological override: keep comp_mean even if stepAIC drops it.
-    if (!("comp_mean_s" %in% attr(terms(mS), "term.labels"))) {
-      message("  [override] stepAIC dropped comp_mean for fill_plants = ", fp,
+    # Biological override: keep comp_median (per-cell completeness; was comp_mean)
+    # even if stepAIC drops it.
+    if (!("comp_median_s" %in% attr(terms(mS), "term.labels"))) {
+      message("  [override] stepAIC dropped comp_median for fill_plants = ", fp,
               "; adding it back (biologically important).")
-      mS <- update(mS, . ~ . + comp_mean_s)
+      mS <- update(mS, . ~ . + comp_median_s)
     }
 
     aic_tables[[fp]] <- data.frame(
@@ -673,7 +685,7 @@
 # SECTION 4: PREDICTION FUNCTION AND WORKED EXAMPLES ----
 
 # Uses model_final: the stepAIC-selected model for each fill_plants level, with
-# the comp_mean override. Which predictors survive is re-determined at each refit.
+# the comp_median override. Which predictors survive is re-determined at each refit.
 # CAVEAT: the completeness-family predictors are jointly collinear (VIF > 10 in
 # the FALSE model), so INDIVIDUAL coefficients are unstable and must NOT be read
 # as marginal effects — the model is fit-for-purpose for prediction only.
@@ -739,7 +751,7 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
   qtl <- function(fp, v, p) as.numeric(quantile(df_ext[[fp]][[v]], p))
   make_example <- function(fp, p, label) {
     x <- as.list(train_median[[fp]])
-    for (v in c("n_grid_cells", "comp_mean", "prop_species")) x[[v]] <- qtl(fp, v, p)
+    for (v in c("n_grid_cells", "comp_median", "chao2_completeness")) x[[v]] <- qtl(fp, v, p)
     cbind(scenario = label, as.data.frame(x, stringsAsFactors = FALSE))
   }
 
@@ -766,7 +778,7 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
     rc <- compute_completeness_stats(
       compute_site_completeness(roach_occ, true_richness))
     x <- as.list(train_median[["FALSE"]])
-    x$comp_mean <- rc$comp_mean; x$comp_sd <- rc$comp_sd
+    x$comp_median <- rc$comp_median; x$comp_sd <- rc$comp_sd
     x$comp_spread <- rc$comp_spread
     message("\n----- Example 4: real roach dataset (comp_* observed; other IVs = training median) -----")
     predict_missing_prop(as.data.frame(x)[, ext_ivs], fill_plants = "FALSE")
@@ -782,31 +794,31 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 # Sweep prop_species across its observed range, holding other IVs at the median,
 # under both fill_plants models. Shows the H1 flattening as a prediction curve.
 {
-  sweep_v <- "prop_species"
+  sweep_v <- "chao2_completeness"   # regional-completeness predictor (was prop_species)
   sweep_df <- do.call(rbind, lapply(fp_levels, function(fp) {
     seqv <- seq(pred_ranges[[fp]]$min[pred_ranges[[fp]]$iv == sweep_v],
                 pred_ranges[[fp]]$max[pred_ranges[[fp]]$iv == sweep_v],
                 length.out = 60)
     nd <- as.data.frame(lapply(train_median[[fp]], rep, length(seqv)))
     nd[[sweep_v]] <- seqv
-    cbind(prop_species = seqv,
+    cbind(sweep_value = seqv,
           suppressWarnings(predict_missing_prop(nd[, ext_ivs], fill_plants = fp)))
   }))
 
   print(
-    ggplot(sweep_df, aes(prop_species, pred_signed_prop_error, color = fill_plants)) +
+    ggplot(sweep_df, aes(sweep_value, pred_signed_prop_error, color = fill_plants)) +
       geom_ribbon(aes(ymin = lwr, ymax = upr, fill = fill_plants),
                   alpha = 0.15, color = NA) +
       geom_line(linewidth = 1) +
       scale_color_manual(values = c("FALSE" = "grey40", "TRUE" = "#1b9e77")) +
       scale_fill_manual(values = c("FALSE" = "grey40", "TRUE" = "#1b9e77")) +
-      labs(x = "prop_species (community representation)",
+      labs(x = paste0(sweep_v, " (regional Chao2 completeness)"),
            y = "Predicted signed_prop_error",
-           title = "Sensitivity: predicted error vs prop_species",
+           title = paste0("Sensitivity: predicted error vs ", sweep_v),
            subtitle = "Other IVs held at training median; band = 95% prediction interval") +
       theme_minimal(base_size = 11)
   )
-  ggsave(file.path(model_plot_dir, "sensitivity_prop_species.png"),
+  ggsave(file.path(model_plot_dir, paste0("sensitivity_", sweep_v, ".png")),
          width = 8, height = 5, dpi = 150)
 }
 
@@ -818,12 +830,12 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 # (true) expected richness implied by each sampled best_estimate.
 #
 # --- IV mapping (results column -> model IV) and transforms --------------------
-#   prop_species           -> prop_species            (as-is)
+#   chao2_completeness     -> chao2_completeness      (as-is; replaced prop_species)
 #   ratio_sdlog            -> ratio_sdlog             (as-is)
 #   n_grid_cells           -> n_grid_cells            (already LOG in df_analysis)
 #   sample_mean_range_size -> sample_mean_range_size  (as-is)
 #   delta_meanlog          -> delta_meanlog           (as-is)
-#   comp_spread/comp_mean/comp_sd  -> taken as-is from df_analysis, i.e. the SAME
+#   comp_spread/comp_median/comp_sd -> taken as-is from df_analysis, i.e. the SAME
 #     values the models were trained on. (Until 2026-12-16 this section read
 #     p_comparison_results.csv and rebuilt them from the sampling design with
 #     build_comp_stats(), which did not match the training predictors.)
@@ -921,21 +933,24 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   res_pred$trueSpeciesRichness <- exp(res_pred$trueSpeciesRichness)
 
   # Completeness predictors: the training values, straight from df_analysis.
-  comp <- res_pred[, c("comp_mean", "comp_spread", "comp_sd")]
+  comp <- res_pred[, c("comp_median", "comp_spread", "comp_sd")]
   # (previously: build_comp_stats(sampling_evenness, prop_species,
   #  completeness_floor) on the design values in p_comparison_results.csv)
 
   # Assemble raw (pre-scaling) IVs in the units the models were trained on.
   newdata <- data.frame(
     comp_spread            = comp$comp_spread,
-    comp_mean              = comp$comp_mean,
-    prop_species           = res_pred$prop_species,
+    comp_median            = comp$comp_median,
+    chao2_completeness     = res_pred$chao2_completeness,
     ratio_sdlog            = res_pred$ratio_sdlog,
     n_grid_cells           = res_pred$n_grid_cells,   # already log-transformed
     comp_sd                = comp$comp_sd,
     sample_mean_range_size = res_pred$sample_mean_range_size,
     delta_meanlog          = res_pred$delta_meanlog
   )
+
+  # Every predictor the models were offered must be present for scaling below.
+  stopifnot(all(ext_ivs %in% names(newdata)))
 
   # model_final already targets the signed proportional error, so this refit is
   # redundant by construction. It is kept as a consistency check (the DV is
@@ -1013,6 +1028,7 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   # Persist and log input parameters alongside results.
   out_cols <- c("scenario", "test", "fill_plants", "sampling_evenness",
                 "best_estimate", "trueSpeciesRichness", "prop_species",
+                "chao2_completeness", "comp_median",
                 "completeness_floor", "pred_signed_prop_error",
                 "total_expected_species", "total_expected_lwr",
                 "total_expected_upr", "input_file")
@@ -1025,7 +1041,7 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
 
   # --- Recovery plot: predicted total vs comp_mean, faceted by fill_plants ---
   # Attach the constructed completeness stats for plotting.
-  res_pred$comp_mean   <- comp$comp_mean
+  res_pred$comp_median <- comp$comp_median
   res_pred$comp_spread <- comp$comp_spread
 
   # true richness reference line (constant across the simulation results).
@@ -1033,12 +1049,12 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
 
   # Points at the same comp_mean overlap; jitter x slightly for visibility.
   pdat <- res_pred[is.finite(res_pred$total_expected_species) &
-                     is.finite(res_pred$comp_mean), ]
+                     is.finite(res_pred$comp_median), ]
   set.seed(4172)
-  pdat$comp_mean_j <- pdat$comp_mean + runif(nrow(pdat), -0.02, 0.02)
+  pdat$comp_median_j <- pdat$comp_median + runif(nrow(pdat), -0.02, 0.02)
 
   print(
-    ggplot(pdat, aes(comp_mean_j, total_expected_species, color = comp_spread)) +
+    ggplot(pdat, aes(comp_median_j, total_expected_species, color = comp_spread)) +
       geom_hline(yintercept = true_ref, linetype = "dashed", color = "grey30") +
       geom_linerange(aes(ymin = total_expected_lwr, ymax = total_expected_upr),
                      alpha = 0.3) +
@@ -1046,7 +1062,7 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
       facet_wrap(~ fill_plants, labeller = label_both) +
       scale_y_log10(labels = scales::label_comma()) +
       scale_color_viridis_c(option = "cividis")+
-      labs(x = "comp_mean (jittered)",
+      labs(x = "comp_median (jittered)",
            y = "Predicted total expected species",
            color = "comp_spread",
            title = "Recovery of total expected species (signed-error model)",
