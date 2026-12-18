@@ -1,0 +1,327 @@
+2026-12-18 15:02:06  04_runBirdTests.R: 1 tests 
+2026-12-18 15:02:06  [1/1] gt_finches_comp085_fillT: start (186 cells, 25 species) 
+2026-12-18 15:02:17  [1/1] gt_finches_comp085_fillT: done in 0.2 min 
+2026-12-18 15:02:17  04_runBirdTests.R finished 
+2026-12-18 15:02:24  04_runBirdTests.R: 161 tests 
+2026-12-18 15:02:24  [1/161] gt_antbirds_baseline_fillT: start (2666 cells, 176 species) 
+2026-12-18 15:02:54  [1/161] gt_antbirds_baseline_fillT: done in 0.5 min 
+2026-12-18 15:02:54  [2/161] gt_antbirds_baseline_fillF: start (2666 cells, 176 species) 
+2026-12-18 15:03:31  [2/161] gt_antbirds_baseline_fillF: done in 0.6 min 
+2026-12-18 15:03:31  [3/161] gt_antbirds_comp085_fillT: start (205 cells, 163 species) 
+2026-12-18 15:03:36  [3/161] gt_antbirds_comp085_fillT: done in 0.1 min 
+2026-12-18 15:03:36  [4/161] gt_antbirds_comp085_fillF: start (205 cells, 163 species) 
+2026-12-18 15:03:39  [4/161] gt_antbirds_comp085_fillF: done in 0.1 min 
+2026-12-18 15:03:39  [5/161] gt_antbirds_comp075_fillT: start (321 cells, 168 species) 
+2026-12-18 15:03:44  [5/161] gt_antbirds_comp075_fillT: done in 0.1 min 
+2026-12-18 15:03:44  [6/161] gt_antbirds_comp075_fillF: start (321 cells, 168 species) 
+2026-12-18 15:03:50  [6/161] gt_antbirds_comp075_fillF: done in 0.1 min 
+2026-12-18 15:03:50  [7/161] gt_antbirds_comp065_fillT: start (439 cells, 170 species) 
+2026-12-18 15:03:55  [7/161] gt_antbirds_comp065_fillT: done in 0.1 min 
+2026-12-18 15:03:55  [8/161] gt_antbirds_comp065_fillF: start (439 cells, 170 species) 
+2026-12-18 15:04:01  [8/161] gt_antbirds_comp065_fillF: done in 0.1 min 
+2026-12-18 15:04:01  [9/161] gt_antbirds_comp055_fillT: start (529 cells, 170 species) 
+2026-12-18 15:04:07  [9/161] gt_antbirds_comp055_fillT: done in 0.1 min 
+2026-12-18 15:04:07  [10/161] gt_antbirds_comp055_fillF: start (529 cells, 170 species) 
+2026-12-18 15:04:13  [10/161] gt_antbirds_comp055_fillF: done in 0.1 min 
+2026-12-18 15:04:13  [11/161] gt_antbirds_comp045_fillT: start (599 cells, 171 species) 
+2026-12-18 15:04:20  [11/161] gt_antbirds_comp045_fillT: done in 0.1 min 
+2026-12-18 15:04:20  [12/161] gt_antbirds_comp045_fillF: start (599 cells, 171 species) 
+2026-12-18 15:04:25  [12/161] gt_antbirds_comp045_fillF: done in 0.1 min 
+2026-12-18 15:04:25  [13/161] gt_antbirds_comp035_fillT: start (650 cells, 172 species) 
+2026-12-18 15:04:31  [13/161] gt_antbirds_comp035_fillT: done in 0.1 min 
+2026-12-18 15:04:31  [14/161] gt_antbirds_comp035_fillF: start (650 cells, 172 species) 
+2026-12-18 15:04:37  [14/161] gt_antbirds_comp035_fillF: done in 0.1 min 
+2026-12-18 15:04:37  [15/161] gt_antbirds_band015to085_fillT: start (500 cells, 170 species) 
+2026-12-18 15:04:42  [15/161] gt_antbirds_band015to085_fillT: done in 0.1 min 
+2026-12-18 15:04:42  [16/161] gt_antbirds_band015to085_fillF: start (500 cells, 170 species) 
+2026-12-18 15:04:47  [16/161] gt_antbirds_band015to085_fillF: done in 0.1 min 
+2026-12-18 15:04:47  [17/161] gt_antbirds_band015to075_fillT: start (384 cells, 168 species) 
+2026-12-18 15:04:51  [17/161] gt_antbirds_band015to075_fillT: done in 0.1 min 
+2026-12-18 15:04:51  [18/161] gt_antbirds_band015to075_fillF: start (384 cells, 168 species) 
+2026-12-18 15:04:54  [18/161] gt_antbirds_band015to075_fillF: done in 0.1 min 
+2026-12-18 15:04:54  [19/161] gt_antbirds_band015to065_fillT: start (266 cells, 164 species) 
+2026-12-18 15:04:58  [19/161] gt_antbirds_band015to065_fillT: done in 0.1 min 
+2026-12-18 15:04:58  [20/161] gt_antbirds_band015to065_fillF: start (266 cells, 164 species) 
+2026-12-18 15:05:01  [20/161] gt_antbirds_band015to065_fillF: done in 0.1 min 
+2026-12-18 15:05:01  [21/161] gt_antbirds_band015to055_fillT: start (176 cells, 155 species) 
+2026-12-18 15:05:04  [21/161] gt_antbirds_band015to055_fillT: done in 0.1 min 
+2026-12-18 15:05:04  [22/161] gt_antbirds_band015to055_fillF: start (176 cells, 155 species) 
+2026-12-18 15:05:07  [22/161] gt_antbirds_band015to055_fillF: done in 0.0 min 
+2026-12-18 15:05:07  [23/161] gt_antbirds_band015to045_fillT: start (106 cells, 146 species) 
+2026-12-18 15:05:09  [23/161] gt_antbirds_band015to045_fillT: done in 0.0 min 
+2026-12-18 15:05:09  [24/161] gt_antbirds_band015to045_fillF: start (106 cells, 146 species) 
+2026-12-18 15:05:11  [24/161] gt_antbirds_band015to045_fillF: done in 0.0 min 
+2026-12-18 15:05:11  [25/161] gt_antbirds_band015to035_fillT: start (55 cells, 131 species) 
+2026-12-18 15:05:12  [25/161] gt_antbirds_band015to035_fillT: done in 0.0 min 
+2026-12-18 15:05:12  [26/161] gt_antbirds_band015to035_fillF: start (55 cells, 131 species) 
+2026-12-18 15:05:13  [26/161] gt_antbirds_band015to035_fillF: done in 0.0 min 
+2026-12-18 15:05:13  [27/161] gt_antbirds_endem1_rank0001_fillT: start (30 cells, 102 species) 
+2026-12-18 15:05:14  [27/161] gt_antbirds_endem1_rank0001_fillT: done in 0.0 min 
+2026-12-18 15:05:14  [28/161] gt_antbirds_endem2_rank0263_fillT: start (30 cells, 99 species) 
+2026-12-18 15:05:15  [28/161] gt_antbirds_endem2_rank0263_fillT: done in 0.0 min 
+2026-12-18 15:05:15  [29/161] gt_antbirds_endem3_rank0525_fillT: start (30 cells, 89 species) 
+2026-12-18 15:05:17  [29/161] gt_antbirds_endem3_rank0525_fillT: done in 0.0 min 
+2026-12-18 15:05:17  [30/161] gt_antbirds_endem4_rank0788_fillT: start (30 cells, 93 species) 
+2026-12-18 15:05:19  [30/161] gt_antbirds_endem4_rank0788_fillT: done in 0.0 min 
+2026-12-18 15:05:19  [31/161] gt_antbirds_endem5_rank1050_fillT: start (30 cells, 106 species) 
+2026-12-18 15:05:20  [31/161] gt_antbirds_endem5_rank1050_fillT: done in 0.0 min 
+2026-12-18 15:05:20  [32/161] gt_antbirds_endem6_rank1312_fillT: start (30 cells, 74 species) 
+2026-12-18 15:05:21  [32/161] gt_antbirds_endem6_rank1312_fillT: done in 0.0 min 
+2026-12-18 15:05:21  [33/161] gt_antbirds_clust_random_r1_fillT: start (30 cells, 82 species) 
+2026-12-18 15:05:23  [33/161] gt_antbirds_clust_random_r1_fillT: done in 0.0 min 
+2026-12-18 15:05:23  [34/161] gt_antbirds_clust_random_r2_fillT: start (30 cells, 79 species) 
+2026-12-18 15:05:24  [34/161] gt_antbirds_clust_random_r2_fillT: done in 0.0 min 
+2026-12-18 15:05:24  [35/161] gt_antbirds_clust_random_r3_fillT: start (30 cells, 88 species) 
+2026-12-18 15:05:26  [35/161] gt_antbirds_clust_random_r3_fillT: done in 0.0 min 
+2026-12-18 15:05:26  [36/161] gt_antbirds_clust_random_r4_fillT: start (30 cells, 94 species) 
+2026-12-18 15:05:27  [36/161] gt_antbirds_clust_random_r4_fillT: done in 0.0 min 
+2026-12-18 15:05:27  [37/161] gt_antbirds_clust_random_r5_fillT: start (30 cells, 101 species) 
+2026-12-18 15:05:29  [37/161] gt_antbirds_clust_random_r5_fillT: done in 0.0 min 
+2026-12-18 15:05:29  [38/161] gt_antbirds_clust_low_r1_fillT: start (30 cells, 137 species) 
+2026-12-18 15:05:31  [38/161] gt_antbirds_clust_low_r1_fillT: done in 0.0 min 
+2026-12-18 15:05:31  [39/161] gt_antbirds_clust_low_r2_fillT: start (30 cells, 140 species) 
+2026-12-18 15:05:33  [39/161] gt_antbirds_clust_low_r2_fillT: done in 0.0 min 
+2026-12-18 15:05:33  [40/161] gt_antbirds_clust_low_r3_fillT: start (30 cells, 138 species) 
+2026-12-18 15:05:35  [40/161] gt_antbirds_clust_low_r3_fillT: done in 0.0 min 
+2026-12-18 15:05:35  [41/161] gt_antbirds_clust_low_r4_fillT: start (30 cells, 132 species) 
+2026-12-18 15:05:36  [41/161] gt_antbirds_clust_low_r4_fillT: done in 0.0 min 
+2026-12-18 15:05:36  [42/161] gt_antbirds_clust_low_r5_fillT: start (30 cells, 128 species) 
+2026-12-18 15:05:38  [42/161] gt_antbirds_clust_low_r5_fillT: done in 0.0 min 
+2026-12-18 15:05:38  [43/161] gt_antbirds_clust_medium_r1_fillT: start (30 cells, 110 species) 
+2026-12-18 15:05:40  [43/161] gt_antbirds_clust_medium_r1_fillT: done in 0.0 min 
+2026-12-18 15:05:40  [44/161] gt_antbirds_clust_medium_r2_fillT: start (30 cells, 93 species) 
+2026-12-18 15:05:42  [44/161] gt_antbirds_clust_medium_r2_fillT: done in 0.0 min 
+2026-12-18 15:05:42  [45/161] gt_antbirds_clust_medium_r3_fillT: start (30 cells, 107 species) 
+2026-12-18 15:05:43  [45/161] gt_antbirds_clust_medium_r3_fillT: done in 0.0 min 
+2026-12-18 15:05:43  [46/161] gt_antbirds_clust_medium_r4_fillT: start (30 cells, 101 species) 
+2026-12-18 15:05:44  [46/161] gt_antbirds_clust_medium_r4_fillT: done in 0.0 min 
+2026-12-18 15:05:44  [47/161] gt_antbirds_clust_medium_r5_fillT: start (30 cells, 113 species) 
+2026-12-18 15:05:46  [47/161] gt_antbirds_clust_medium_r5_fillT: done in 0.0 min 
+2026-12-18 15:05:46  [48/161] gt_antbirds_clust_high_r1_fillT: start (30 cells, 73 species) 
+2026-12-18 15:05:47  [48/161] gt_antbirds_clust_high_r1_fillT: done in 0.0 min 
+2026-12-18 15:05:47  [49/161] gt_antbirds_clust_high_r2_fillT: start (30 cells, 76 species) 
+2026-12-18 15:05:49  [49/161] gt_antbirds_clust_high_r2_fillT: done in 0.0 min 
+2026-12-18 15:05:49  [50/161] gt_antbirds_clust_high_r3_fillT: start (30 cells, 89 species) 
+2026-12-18 15:05:50  [50/161] gt_antbirds_clust_high_r3_fillT: done in 0.0 min 
+2026-12-18 15:05:50  [51/161] gt_antbirds_clust_high_r4_fillT: start (30 cells, 66 species) 
+2026-12-18 15:05:52  [51/161] gt_antbirds_clust_high_r4_fillT: done in 0.0 min 
+2026-12-18 15:05:52  [52/161] gt_antbirds_clust_high_r5_fillT: start (30 cells, 94 species) 
+2026-12-18 15:05:53  [52/161] gt_antbirds_clust_high_r5_fillT: done in 0.0 min 
+2026-12-18 15:05:53  [53/161] gt_finches_baseline_fillT: start (1504 cells, 26 species) 
+2026-12-18 15:06:01  [53/161] gt_finches_baseline_fillT: done in 0.1 min 
+2026-12-18 15:06:01  [54/161] gt_finches_baseline_fillF: start (1504 cells, 26 species) 
+2026-12-18 15:06:09  [54/161] gt_finches_baseline_fillF: done in 0.1 min 
+2026-12-18 15:06:09  [55/161] gt_finches_comp085_fillT: gamma report exists, skipped 
+2026-12-18 15:06:09  [56/161] gt_finches_comp085_fillF: start (186 cells, 25 species) 
+2026-12-18 15:06:11  [56/161] gt_finches_comp085_fillF: done in 0.0 min 
+2026-12-18 15:06:11  [57/161] gt_finches_comp075_fillT: start (260 cells, 25 species) 
+2026-12-18 15:06:14  [57/161] gt_finches_comp075_fillT: done in 0.1 min 
+2026-12-18 15:06:14  [58/161] gt_finches_comp075_fillF: start (260 cells, 25 species) 
+2026-12-18 15:06:17  [58/161] gt_finches_comp075_fillF: done in 0.0 min 
+2026-12-18 15:06:17  [59/161] gt_finches_comp065_fillT: start (298 cells, 25 species) 
+2026-12-18 15:06:20  [59/161] gt_finches_comp065_fillT: done in 0.1 min 
+2026-12-18 15:06:20  [60/161] gt_finches_comp065_fillF: start (298 cells, 25 species) 
+2026-12-18 15:06:23  [60/161] gt_finches_comp065_fillF: done in 0.0 min 
+2026-12-18 15:06:23  [61/161] gt_finches_comp055_fillT: start (315 cells, 25 species) 
+2026-12-18 15:06:26  [61/161] gt_finches_comp055_fillT: done in 0.1 min 
+2026-12-18 15:06:26  [62/161] gt_finches_comp055_fillF: start (315 cells, 25 species) 
+2026-12-18 15:06:29  [62/161] gt_finches_comp055_fillF: done in 0.0 min 
+2026-12-18 15:06:29  [63/161] gt_finches_comp045_fillT: start (344 cells, 25 species) 
+2026-12-18 15:06:32  [63/161] gt_finches_comp045_fillT: done in 0.1 min 
+2026-12-18 15:06:32  [64/161] gt_finches_comp045_fillF: start (344 cells, 25 species) 
+2026-12-18 15:06:35  [64/161] gt_finches_comp045_fillF: done in 0.1 min 
+2026-12-18 15:06:35  [65/161] gt_finches_comp035_fillT: start (356 cells, 25 species) 
+2026-12-18 15:06:39  [65/161] gt_finches_comp035_fillT: done in 0.1 min 
+2026-12-18 15:06:39  [66/161] gt_finches_comp035_fillF: start (356 cells, 25 species) 
+2026-12-18 15:06:42  [66/161] gt_finches_comp035_fillF: done in 0.0 min 
+2026-12-18 15:06:42  [67/161] gt_finches_band015to085_fillT: start (180 cells, 24 species) 
+2026-12-18 15:06:44  [67/161] gt_finches_band015to085_fillT: done in 0.0 min 
+2026-12-18 15:06:44  [68/161] gt_finches_band015to085_fillF: start (180 cells, 24 species) 
+2026-12-18 15:06:46  [68/161] gt_finches_band015to085_fillF: done in 0.0 min 
+2026-12-18 15:06:46  [69/161] gt_finches_band015to075_fillT: start (106 cells, 22 species) 
+2026-12-18 15:06:49  [69/161] gt_finches_band015to075_fillT: done in 0.0 min 
+2026-12-18 15:06:49  [70/161] gt_finches_band015to075_fillF: start (106 cells, 22 species) 
+2026-12-18 15:06:50  [70/161] gt_finches_band015to075_fillF: done in 0.0 min 
+2026-12-18 15:06:50  [71/161] gt_finches_band015to065_fillT: start (68 cells, 21 species) 
+2026-12-18 15:06:52  [71/161] gt_finches_band015to065_fillT: done in 0.0 min 
+2026-12-18 15:06:52  [72/161] gt_finches_band015to065_fillF: start (68 cells, 21 species) 
+2026-12-18 15:06:53  [72/161] gt_finches_band015to065_fillF: done in 0.0 min 
+2026-12-18 15:06:53  [73/161] gt_finches_band015to055_fillT: start (51 cells, 19 species) 
+2026-12-18 15:06:55  [73/161] gt_finches_band015to055_fillT: done in 0.0 min 
+2026-12-18 15:06:55  [74/161] gt_finches_band015to055_fillF: start (51 cells, 19 species) 
+2026-12-18 15:06:56  [74/161] gt_finches_band015to055_fillF: done in 0.0 min 
+2026-12-18 15:06:56  [75/161] gt_finches_band015to045_fillT: start (22 cells, 17 species) 
+2026-12-18 15:06:57  [75/161] gt_finches_band015to045_fillT: done in 0.0 min 
+2026-12-18 15:06:57  [76/161] gt_finches_band015to045_fillF: start (22 cells, 17 species) 
+2026-12-18 15:06:58  [76/161] gt_finches_band015to045_fillF: done in 0.0 min 
+2026-12-18 15:06:58  [77/161] gt_finches_band015to035_fillT: start (10 cells, 10 species) 
+2026-12-18 15:07:00  [77/161] gt_finches_band015to035_fillT: done in 0.0 min 
+2026-12-18 15:07:00  [78/161] gt_finches_band015to035_fillF: start (10 cells, 10 species) 
+2026-12-18 15:07:01  [78/161] gt_finches_band015to035_fillF: done in 0.0 min 
+2026-12-18 15:07:01  [79/161] gt_finches_endem1_rank0001_fillT: start (30 cells, 19 species) 
+2026-12-18 15:07:02  [79/161] gt_finches_endem1_rank0001_fillT: done in 0.0 min 
+2026-12-18 15:07:02  [80/161] gt_finches_endem2_rank0148_fillT: start (30 cells, 14 species) 
+2026-12-18 15:07:03  [80/161] gt_finches_endem2_rank0148_fillT: done in 0.0 min 
+2026-12-18 15:07:03  [81/161] gt_finches_endem3_rank0295_fillT: start (30 cells, 17 species) 
+2026-12-18 15:07:05  [81/161] gt_finches_endem3_rank0295_fillT: done in 0.0 min 
+2026-12-18 15:07:05  [82/161] gt_finches_endem4_rank0442_fillT: start (30 cells, 18 species) 
+2026-12-18 15:07:06  [82/161] gt_finches_endem4_rank0442_fillT: done in 0.0 min 
+2026-12-18 15:07:06  [83/161] gt_finches_endem5_rank0589_fillT: start (30 cells, 15 species) 
+2026-12-18 15:07:08  [83/161] gt_finches_endem5_rank0589_fillT: done in 0.0 min 
+2026-12-18 15:07:08  [84/161] gt_finches_endem6_rank0736_fillT: start (30 cells, 13 species) 
+2026-12-18 15:07:09  [84/161] gt_finches_endem6_rank0736_fillT: done in 0.0 min 
+2026-12-18 15:07:09  [85/161] gt_finches_clust_random_r1_fillT: start (30 cells, 17 species) 
+2026-12-18 15:07:11  [85/161] gt_finches_clust_random_r1_fillT: done in 0.0 min 
+2026-12-18 15:07:11  [86/161] gt_finches_clust_random_r2_fillT: start (30 cells, 20 species) 
+2026-12-18 15:07:12  [86/161] gt_finches_clust_random_r2_fillT: done in 0.0 min 
+2026-12-18 15:07:12  [87/161] gt_finches_clust_random_r3_fillT: start (30 cells, 21 species) 
+2026-12-18 15:07:14  [87/161] gt_finches_clust_random_r3_fillT: done in 0.0 min 
+2026-12-18 15:07:14  [88/161] gt_finches_clust_random_r4_fillT: start (30 cells, 16 species) 
+2026-12-18 15:07:16  [88/161] gt_finches_clust_random_r4_fillT: done in 0.0 min 
+2026-12-18 15:07:16  [89/161] gt_finches_clust_random_r5_fillT: start (30 cells, 13 species) 
+2026-12-18 15:07:17  [89/161] gt_finches_clust_random_r5_fillT: done in 0.0 min 
+2026-12-18 15:07:17  [90/161] gt_finches_clust_low_r1_fillT: start (30 cells, 20 species) 
+2026-12-18 15:07:18  [90/161] gt_finches_clust_low_r1_fillT: done in 0.0 min 
+2026-12-18 15:07:18  [91/161] gt_finches_clust_low_r2_fillT: start (30 cells, 22 species) 
+2026-12-18 15:07:20  [91/161] gt_finches_clust_low_r2_fillT: done in 0.0 min 
+2026-12-18 15:07:20  [92/161] gt_finches_clust_low_r3_fillT: start (30 cells, 21 species) 
+2026-12-18 15:07:21  [92/161] gt_finches_clust_low_r3_fillT: done in 0.0 min 
+2026-12-18 15:07:21  [93/161] gt_finches_clust_low_r4_fillT: start (30 cells, 20 species) 
+2026-12-18 15:07:23  [93/161] gt_finches_clust_low_r4_fillT: done in 0.0 min 
+2026-12-18 15:07:23  [94/161] gt_finches_clust_low_r5_fillT: start (30 cells, 19 species) 
+2026-12-18 15:07:24  [94/161] gt_finches_clust_low_r5_fillT: done in 0.0 min 
+2026-12-18 15:07:24  [95/161] gt_finches_clust_medium_r1_fillT: start (30 cells, 19 species) 
+2026-12-18 15:07:26  [95/161] gt_finches_clust_medium_r1_fillT: done in 0.0 min 
+2026-12-18 15:07:26  [96/161] gt_finches_clust_medium_r2_fillT: start (30 cells, 14 species) 
+2026-12-18 15:07:27  [96/161] gt_finches_clust_medium_r2_fillT: done in 0.0 min 
+2026-12-18 15:07:27  [97/161] gt_finches_clust_medium_r3_fillT: start (30 cells, 17 species) 
+2026-12-18 15:07:29  [97/161] gt_finches_clust_medium_r3_fillT: done in 0.0 min 
+2026-12-18 15:07:29  [98/161] gt_finches_clust_medium_r4_fillT: start (30 cells, 18 species) 
+2026-12-18 15:07:30  [98/161] gt_finches_clust_medium_r4_fillT: done in 0.0 min 
+2026-12-18 15:07:30  [99/161] gt_finches_clust_medium_r5_fillT: start (30 cells, 17 species) 
+2026-12-18 15:07:31  [99/161] gt_finches_clust_medium_r5_fillT: done in 0.0 min 
+2026-12-18 15:07:31  [100/161] gt_finches_clust_high_r1_fillT: start (30 cells, 15 species) 
+2026-12-18 15:07:33  [100/161] gt_finches_clust_high_r1_fillT: done in 0.0 min 
+2026-12-18 15:07:33  [101/161] gt_finches_clust_high_r2_fillT: start (30 cells, 11 species) 
+2026-12-18 15:07:34  [101/161] gt_finches_clust_high_r2_fillT: done in 0.0 min 
+2026-12-18 15:07:34  [102/161] gt_finches_clust_high_r3_fillT: start (30 cells, 14 species) 
+2026-12-18 15:07:36  [102/161] gt_finches_clust_high_r3_fillT: done in 0.0 min 
+2026-12-18 15:07:36  [103/161] gt_finches_clust_high_r4_fillT: start (30 cells, 14 species) 
+2026-12-18 15:07:37  [103/161] gt_finches_clust_high_r4_fillT: done in 0.0 min 
+2026-12-18 15:07:37  [104/161] gt_finches_clust_high_r5_fillT: start (30 cells, 17 species) 
+2026-12-18 15:07:39  [104/161] gt_finches_clust_high_r5_fillT: done in 0.0 min 
+2026-12-18 15:07:39  [105/161] gt_tyrannidae_baseline_fillT: start (4440 cells, 317 species) 
+2026-12-18 15:08:14  [105/161] gt_tyrannidae_baseline_fillT: done in 0.6 min 
+2026-12-18 15:08:14  [106/161] gt_tyrannidae_baseline_fillF: start (4440 cells, 317 species) 
+2026-12-18 15:08:51  [106/161] gt_tyrannidae_baseline_fillF: done in 0.6 min 
+2026-12-18 15:08:51  [107/161] gt_tyrannidae_comp085_fillT: start (389 cells, 295 species) 
+2026-12-18 15:08:57  [107/161] gt_tyrannidae_comp085_fillT: done in 0.1 min 
+2026-12-18 15:08:57  [108/161] gt_tyrannidae_comp085_fillF: start (389 cells, 295 species) 
+2026-12-18 15:09:02  [108/161] gt_tyrannidae_comp085_fillF: done in 0.1 min 
+2026-12-18 15:09:02  [109/161] gt_tyrannidae_comp075_fillT: start (826 cells, 306 species) 
+2026-12-18 15:09:18  [109/161] gt_tyrannidae_comp075_fillT: done in 0.3 min 
+2026-12-18 15:09:18  [110/161] gt_tyrannidae_comp075_fillF: start (826 cells, 306 species) 
+2026-12-18 15:09:27  [110/161] gt_tyrannidae_comp075_fillF: done in 0.1 min 
+2026-12-18 15:09:27  [111/161] gt_tyrannidae_comp065_fillT: start (1213 cells, 311 species) 
+2026-12-18 15:09:41  [111/161] gt_tyrannidae_comp065_fillT: done in 0.2 min 
+2026-12-18 15:09:41  [112/161] gt_tyrannidae_comp065_fillF: start (1213 cells, 311 species) 
+2026-12-18 15:09:56  [112/161] gt_tyrannidae_comp065_fillF: done in 0.2 min 
+2026-12-18 15:09:56  [113/161] gt_tyrannidae_comp055_fillT: start (1535 cells, 313 species) 
+2026-12-18 15:10:13  [113/161] gt_tyrannidae_comp055_fillT: done in 0.3 min 
+2026-12-18 15:10:13  [114/161] gt_tyrannidae_comp055_fillF: start (1535 cells, 313 species) 
+2026-12-18 15:10:31  [114/161] gt_tyrannidae_comp055_fillF: done in 0.3 min 
+2026-12-18 15:10:31  [115/161] gt_tyrannidae_comp045_fillT: start (1764 cells, 313 species) 
+2026-12-18 15:10:51  [115/161] gt_tyrannidae_comp045_fillT: done in 0.3 min 
+2026-12-18 15:10:51  [116/161] gt_tyrannidae_comp045_fillF: start (1764 cells, 313 species) 
+2026-12-18 15:11:11  [116/161] gt_tyrannidae_comp045_fillF: done in 0.3 min 
+2026-12-18 15:11:11  [117/161] gt_tyrannidae_comp035_fillT: start (1914 cells, 314 species) 
+2026-12-18 15:11:35  [117/161] gt_tyrannidae_comp035_fillT: done in 0.4 min 
+2026-12-18 15:11:35  [118/161] gt_tyrannidae_comp035_fillF: start (1914 cells, 314 species) 
+2026-12-18 15:11:59  [118/161] gt_tyrannidae_comp035_fillF: done in 0.4 min 
+2026-12-18 15:11:59  [119/161] gt_tyrannidae_band015to085_fillT: start (1701 cells, 313 species) 
+2026-12-18 15:12:19  [119/161] gt_tyrannidae_band015to085_fillT: done in 0.3 min 
+2026-12-18 15:12:19  [120/161] gt_tyrannidae_band015to085_fillF: start (1701 cells, 313 species) 
+2026-12-18 15:12:39  [120/161] gt_tyrannidae_band015to085_fillF: done in 0.3 min 
+2026-12-18 15:12:39  [121/161] gt_tyrannidae_band015to075_fillT: start (1264 cells, 304 species) 
+2026-12-18 15:12:53  [121/161] gt_tyrannidae_band015to075_fillT: done in 0.2 min 
+2026-12-18 15:12:53  [122/161] gt_tyrannidae_band015to075_fillF: start (1264 cells, 304 species) 
+2026-12-18 15:13:05  [122/161] gt_tyrannidae_band015to075_fillF: done in 0.2 min 
+2026-12-18 15:13:05  [123/161] gt_tyrannidae_band015to065_fillT: start (877 cells, 300 species) 
+2026-12-18 15:13:13  [123/161] gt_tyrannidae_band015to065_fillT: done in 0.1 min 
+2026-12-18 15:13:13  [124/161] gt_tyrannidae_band015to065_fillF: start (877 cells, 300 species) 
+2026-12-18 15:13:19  [124/161] gt_tyrannidae_band015to065_fillF: done in 0.1 min 
+2026-12-18 15:13:19  [125/161] gt_tyrannidae_band015to055_fillT: start (555 cells, 296 species) 
+2026-12-18 15:13:24  [125/161] gt_tyrannidae_band015to055_fillT: done in 0.1 min 
+2026-12-18 15:13:24  [126/161] gt_tyrannidae_band015to055_fillF: start (555 cells, 296 species) 
+2026-12-18 15:13:29  [126/161] gt_tyrannidae_band015to055_fillF: done in 0.1 min 
+2026-12-18 15:13:29  [127/161] gt_tyrannidae_band015to045_fillT: start (326 cells, 287 species) 
+2026-12-18 15:13:34  [127/161] gt_tyrannidae_band015to045_fillT: done in 0.1 min 
+2026-12-18 15:13:34  [128/161] gt_tyrannidae_band015to045_fillF: start (326 cells, 287 species) 
+2026-12-18 15:13:38  [128/161] gt_tyrannidae_band015to045_fillF: done in 0.1 min 
+2026-12-18 15:13:38  [129/161] gt_tyrannidae_band015to035_fillT: start (176 cells, 260 species) 
+2026-12-18 15:13:40  [129/161] gt_tyrannidae_band015to035_fillT: done in 0.0 min 
+2026-12-18 15:13:40  [130/161] gt_tyrannidae_band015to035_fillF: start (176 cells, 260 species) 
+2026-12-18 15:13:43  [130/161] gt_tyrannidae_band015to035_fillF: done in 0.0 min 
+2026-12-18 15:13:43  [131/161] gt_tyrannidae_endem1_rank0001_fillT: start (30 cells, 207 species) 
+2026-12-18 15:13:45  [131/161] gt_tyrannidae_endem1_rank0001_fillT: done in 0.0 min 
+2026-12-18 15:13:45  [132/161] gt_tyrannidae_endem2_rank0442_fillT: start (30 cells, 207 species) 
+2026-12-18 15:13:47  [132/161] gt_tyrannidae_endem2_rank0442_fillT: done in 0.0 min 
+2026-12-18 15:13:47  [133/161] gt_tyrannidae_endem3_rank0882_fillT: start (30 cells, 177 species) 
+2026-12-18 15:13:49  [133/161] gt_tyrannidae_endem3_rank0882_fillT: done in 0.0 min 
+2026-12-18 15:13:49  [134/161] gt_tyrannidae_endem4_rank1323_fillT: start (30 cells, 146 species) 
+2026-12-18 15:13:51  [134/161] gt_tyrannidae_endem4_rank1323_fillT: done in 0.0 min 
+2026-12-18 15:13:51  [135/161] gt_tyrannidae_endem5_rank1763_fillT: start (30 cells, 125 species) 
+2026-12-18 15:13:53  [135/161] gt_tyrannidae_endem5_rank1763_fillT: done in 0.0 min 
+2026-12-18 15:13:53  [136/161] gt_tyrannidae_endem6_rank2204_fillT: start (30 cells, 125 species) 
+2026-12-18 15:13:56  [136/161] gt_tyrannidae_endem6_rank2204_fillT: done in 0.0 min 
+2026-12-18 15:13:56  [137/161] gt_tyrannidae_clust_random_r1_fillT: start (30 cells, 178 species) 
+2026-12-18 15:13:58  [137/161] gt_tyrannidae_clust_random_r1_fillT: done in 0.0 min 
+2026-12-18 15:13:58  [138/161] gt_tyrannidae_clust_random_r2_fillT: start (30 cells, 137 species) 
+2026-12-18 15:14:00  [138/161] gt_tyrannidae_clust_random_r2_fillT: done in 0.0 min 
+2026-12-18 15:14:00  [139/161] gt_tyrannidae_clust_random_r3_fillT: start (30 cells, 169 species) 
+2026-12-18 15:14:02  [139/161] gt_tyrannidae_clust_random_r3_fillT: done in 0.0 min 
+2026-12-18 15:14:02  [140/161] gt_tyrannidae_clust_random_r4_fillT: start (30 cells, 166 species) 
+2026-12-18 15:14:04  [140/161] gt_tyrannidae_clust_random_r4_fillT: done in 0.0 min 
+2026-12-18 15:14:04  [141/161] gt_tyrannidae_clust_random_r5_fillT: start (30 cells, 186 species) 
+2026-12-18 15:14:06  [141/161] gt_tyrannidae_clust_random_r5_fillT: done in 0.0 min 
+2026-12-18 15:14:06  [142/161] gt_tyrannidae_clust_low_r1_fillT: start (30 cells, 245 species) 
+2026-12-18 15:14:09  [142/161] gt_tyrannidae_clust_low_r1_fillT: done in 0.0 min 
+2026-12-18 15:14:09  [143/161] gt_tyrannidae_clust_low_r2_fillT: start (30 cells, 234 species) 
+2026-12-18 15:14:12  [143/161] gt_tyrannidae_clust_low_r2_fillT: done in 0.1 min 
+2026-12-18 15:14:12  [144/161] gt_tyrannidae_clust_low_r3_fillT: start (30 cells, 235 species) 
+2026-12-18 15:14:14  [144/161] gt_tyrannidae_clust_low_r3_fillT: done in 0.0 min 
+2026-12-18 15:14:14  [145/161] gt_tyrannidae_clust_low_r4_fillT: start (30 cells, 237 species) 
+2026-12-18 15:14:17  [145/161] gt_tyrannidae_clust_low_r4_fillT: done in 0.0 min 
+2026-12-18 15:14:17  [146/161] gt_tyrannidae_clust_low_r5_fillT: start (30 cells, 232 species) 
+2026-12-18 15:14:19  [146/161] gt_tyrannidae_clust_low_r5_fillT: done in 0.0 min 
+2026-12-18 15:14:19  [147/161] gt_tyrannidae_clust_medium_r1_fillT: start (30 cells, 208 species) 
+2026-12-18 15:14:21  [147/161] gt_tyrannidae_clust_medium_r1_fillT: done in 0.0 min 
+2026-12-18 15:14:21  [148/161] gt_tyrannidae_clust_medium_r2_fillT: start (30 cells, 200 species) 
+2026-12-18 15:14:24  [148/161] gt_tyrannidae_clust_medium_r2_fillT: done in 0.0 min 
+2026-12-18 15:14:24  [149/161] gt_tyrannidae_clust_medium_r3_fillT: start (30 cells, 212 species) 
+2026-12-18 15:14:26  [149/161] gt_tyrannidae_clust_medium_r3_fillT: done in 0.0 min 
+2026-12-18 15:14:26  [150/161] gt_tyrannidae_clust_medium_r4_fillT: start (30 cells, 234 species) 
+2026-12-18 15:14:29  [150/161] gt_tyrannidae_clust_medium_r4_fillT: done in 0.0 min 
+2026-12-18 15:14:29  [151/161] gt_tyrannidae_clust_medium_r5_fillT: start (30 cells, 220 species) 
+2026-12-18 15:14:31  [151/161] gt_tyrannidae_clust_medium_r5_fillT: done in 0.0 min 
+2026-12-18 15:14:31  [152/161] gt_tyrannidae_clust_high_r1_fillT: start (30 cells, 185 species) 
+2026-12-18 15:14:33  [152/161] gt_tyrannidae_clust_high_r1_fillT: done in 0.0 min 
+2026-12-18 15:14:33  [153/161] gt_tyrannidae_clust_high_r2_fillT: start (30 cells, 197 species) 
+2026-12-18 15:14:35  [153/161] gt_tyrannidae_clust_high_r2_fillT: done in 0.0 min 
+2026-12-18 15:14:35  [154/161] gt_tyrannidae_clust_high_r3_fillT: start (30 cells, 140 species) 
+2026-12-18 15:14:37  [154/161] gt_tyrannidae_clust_high_r3_fillT: done in 0.0 min 
+2026-12-18 15:14:37  [155/161] gt_tyrannidae_clust_high_r4_fillT: start (30 cells, 185 species) 
+2026-12-18 15:14:40  [155/161] gt_tyrannidae_clust_high_r4_fillT: done in 0.0 min 
+2026-12-18 15:14:40  [156/161] gt_tyrannidae_clust_high_r5_fillT: start (30 cells, 111 species) 
+2026-12-18 15:14:42  [156/161] gt_tyrannidae_clust_high_r5_fillT: done in 0.0 min 
+2026-12-18 15:14:42  [157/161] gt_pooled_species_all_fillT: start (4482 cells, 485 species) 
+2026-12-18 15:15:32  [157/161] gt_pooled_species_all_fillT: done in 0.8 min 
+2026-12-18 15:15:32  [158/161] gt_pooled_species_Q1_fillT: start (1219 cells, 116 species) 
+2026-12-18 15:15:42  [158/161] gt_pooled_species_Q1_fillT: done in 0.2 min 
+2026-12-18 15:15:42  [159/161] gt_pooled_species_Q2_fillT: start (2038 cells, 126 species) 
+2026-12-18 15:15:59  [159/161] gt_pooled_species_Q2_fillT: done in 0.3 min 
+2026-12-18 15:15:59  [160/161] gt_pooled_species_Q3_fillT: start (3239 cells, 121 species) 
+2026-12-18 15:16:21  [160/161] gt_pooled_species_Q3_fillT: done in 0.4 min 
+2026-12-18 15:16:21  [161/161] gt_pooled_species_Q4_fillT: start (4172 cells, 122 species) 
+2026-12-18 15:16:59  [161/161] gt_pooled_species_Q4_fillT: done in 0.6 min 
+2026-12-18 15:16:59  04_runBirdTests.R finished 

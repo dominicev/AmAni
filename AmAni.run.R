@@ -868,6 +868,37 @@ run_animal_model("birds_ranges", clean = FALSE, redo = FALSE,
                  data_file = "data/allBirds_fromRanges/birdRange_standin_points.csv")
 print("=== Completed run_animal_model: birds_ranges ===")
 
+# --- Bird range-map subsets matching the GBIF bird runs --- VALIDATION BENCHMARKS
+# Same stand-in data and settings as birds_ranges, split by taxon
+# (data/allBirds_fromRanges/birdTaxonSubsets.R): family from the GBIF backbone,
+# plus any species whose genus occurs in that group's GBIF download.
+# Species are in GBIF backbone names (*_gbifNames.csv): BirdLife species that GBIF
+# lumps are merged, so both sides of the comparison share one taxonomy.
+#   antbirds_ranges   — Thamnophilidae: 172 spp (175 BirdLife)        vs "antbirds"
+#   finches_ranges    — Fringillidae: 25 spp                          vs "finches"
+#   tyrannidae_ranges — Tyrannidae + 5 Onychorhynchidae: 310 spp      vs "tyrannidae"
+#                       (316 BirdLife; Myiobius, Onychorhynchus, Terenotriccus
+#                       were downloaded from GBIF as Tyrannidae)
+# Cross-check of names against the GBIF runs: output/bird_taxon_subsets_report.txt
+for (bird_group in c("antbirds", "finches", "tyrannidae")) {
+  organism_name <- paste0(bird_group, "_ranges")
+  check_status(organism_name)
+  run_animal_model(organism_name, clean = FALSE, redo = FALSE,
+                   min_occurrences = 0,
+                   disable_outlier_filter = TRUE,
+                   fill_plants = TRUE,
+                   fill_animals = FALSE,
+                   useSamplingExtension = FALSE,
+                   gammaErrorType = "narrow",
+                   fix_taxon_names = FALSE,
+                   simulateNCores = coresNow,
+                   simulateParallel = TRUE,
+                   simulate_ranges = "SkipUpper",
+                   fit_params = c("amplitude", "meanlog","sdlog" ),
+                   data_file = paste0("data/allBirds_fromRanges/birdRange_standin_points_", bird_group, "_gbifNames.csv"))
+  print(paste0("=== Completed run_animal_model: ", organism_name, " ==="))
+}
+
 
 
 # --- Squamata (squamata) ---

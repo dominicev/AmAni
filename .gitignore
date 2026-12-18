@@ -17,6 +17,8 @@
 /5-SensitivityTesting/data/
 /5-SensitivityTesting/output/
 /5-SensitivityTesting/archive/
+/6-GroundTruthTesting/output/runs/
+/6-GroundTruthTesting/output/tests/
 /output
 /p_output
 /p2_output
