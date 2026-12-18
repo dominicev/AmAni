@@ -55,10 +55,61 @@
 #Import datasets 
 list.files(data_folder, pattern = "\\.RData$")
 
+#' Truth dataset files of the newest truth set
+#'
+#' 1-SimTruthScenarios.R writes <level>.<Endemism|Richness>.sample_<stamp>.RData
+#' and gives all files of one set (per dataset type) the same timestamp. After a
+#' resimulation the folder holds several sets; loading every file would let old
+#' and new truths overwrite each other by name (in alphabetical order of level,
+#' not by date). Only the newest set of each dataset type is returned.
+#'
+#' @param truth_dir Folder holding the truth .RData files.
+#' @param verbose Logical. Report the sets used and the files skipped. Default TRUE.
+#' @return data.frame, one row per file to load: file (full path), file_short,
+#'   level, dataset_type, stamp.
+list_current_truth_files <- function(truth_dir, verbose = TRUE) {
+  truth_pattern <- "^([^.]+)\\.(Endemism|Richness)\\.sample_([0-9]{8}_[0-9]{6})\\.RData$"
+  files_full  <- list.files(truth_dir, pattern = truth_pattern, full.names = TRUE)
+  files_short <- basename(files_full)
+  if (length(files_full) == 0) {
+    stop("No truth datasets in ", truth_dir,
+         ". Generate them first with 1-SimTruthScenarios.R.")
+  }
+  truth_files <- data.frame(
+    file         = files_full,
+    file_short   = files_short,
+    level        = sub(truth_pattern, "\\1", files_short),
+    dataset_type = sub(truth_pattern, "\\2", files_short),
+    stamp        = sub(truth_pattern, "\\3", files_short),
+    stringsAsFactors = FALSE
+  )
+  # Timestamps are YYYYMMDD_HHMMSS, so the character maximum is the newest
+  newest_stamp <- tapply(truth_files$stamp, truth_files$dataset_type, max)
+  is_current   <- truth_files$stamp == newest_stamp[truth_files$dataset_type]
+  if (verbose) {
+    for (dataset_type in names(newest_stamp)) {
+      message("Truth set used for ", dataset_type, ": ", newest_stamp[[dataset_type]], " (",
+              sum(is_current & truth_files$dataset_type == dataset_type), " datasets)")
+    }
+    if (any(!is_current)) {
+      message("Skipped ", sum(!is_current), " dataset(s) of older truth sets: ",
+              paste(sort(unique(truth_files$stamp[!is_current])), collapse = ", "))
+    }
+  }
+  truth_files <- truth_files[is_current, , drop = FALSE]
+  rownames(truth_files) <- NULL
+  truth_files
+}
 
-# 1. Get the full file paths and the short file names
-files_full <- list.files(data_folder, pattern = "\\.RData$", full.names = TRUE)
-files_short <- list.files(data_folder, pattern = "\\.RData$", full.names = FALSE)
+# 1. Get the full file paths and the short file names (newest truth set only)
+truth_files <- list_current_truth_files(data_folder)
+files_full  <- truth_files$file
+files_short <- truth_files$file_short
+# Timestamp of the truth set each dataset type is sampled from. The scrape in
+# AmAni.testParamsSim.R matches samples to truth sets by timestamp (newest set
+# written before the sample), which relies on this section having been run
+# AFTER the last run of 1-SimTruthScenarios.R and before sampling.
+truth_set_stamps <- tapply(truth_files$stamp, truth_files$dataset_type, max)
 
 # 2. Loop through each file
 for (i in seq_along(files_full)) {
@@ -68,18 +119,11 @@ for (i in seq_along(files_full)) {
   name_parts <- unlist(strsplit(files_short[i], "\\."))
   custom_name <- paste(name_parts[2], name_parts[1], sep = ".")
   
-  # Create a temporary sandboxed environment
-  temp_env <- new.env()
-  
-  # Load the RData file into that temporary environment
-  loaded_objects <- load(files_full[i], envir = temp_env)
-  
-  # Assuming there is only 1 main object saved inside each RData file:
-  actual_object_name <- loaded_objects[1]
-  
-  # Assign the object from the temp environment to your Global Environment 
-  # using your brand new custom name
-  assign(custom_name, get(actual_object_name, envir = temp_env), envir = .GlobalEnv)
+  # Load the truth and assign it to the Global Environment under the custom
+  # name. load_truth_dataset() (utils/helpers.R) reads the single object in the
+  # file and puts the geometry column back when the truth was saved without it
+  # (geometry is now stored once per grid cell, not on every row).
+  assign(custom_name, load_truth_dataset(files_full[i], verbose = FALSE), envir = .GlobalEnv)
   
   # Clean up messaging (optional)
   message(paste("Loaded:", custom_name))

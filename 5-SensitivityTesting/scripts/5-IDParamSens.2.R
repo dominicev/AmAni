@@ -231,10 +231,10 @@ balance_focal <- function(data, focal, baseline = new_param_baseline,
 
 # --- True (simulated) community: one row per species x grid_id presence ---
 true_env <- new.env()
+# Relative to the project root (the working directory set at the top of this
+# script); the previous hard-coded C:/Users/... path only existed on Windows.
 true_names <- load(
-  file.path("C:/Users/dominice/OneDrive - University of Illinois - Urbana",
-            "Projects/Peruvian Blattodea/Cockroaches in a coal mine",
-            "AmAni/5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData"),
+  "./5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData",
   envir = true_env
 )
 true_data <- as.data.frame(get(true_names[1], envir = true_env))
@@ -245,6 +245,76 @@ true_richness <- aggregate(
   by  = list(grid_id = true_data$grid_id),
   FUN = function(x) length(unique(x))
 )
+
+# --- Truth organisms (variEndemSampling / variRichSampling) --------------------
+# The `true_richness` above is the BASELINE truth. Sample files named
+# "Endemism.<level>_..." / "Richness.<level>_..." were drawn from an alternative
+# truth organism (1-SimTruthScenarios.R), whose cells hold a different number of
+# species; dividing by the baseline richness would give a meaningless true
+# completeness (above 1 for the richness truths). The rules below are those of
+# AmAni.testParamsSim.R (truth_set_stamp(), true_richness_for_sample()): KEEP EQUAL.
+truth_dataset_dir         <- "./5-SensitivityTesting/output/trueDatasets/"
+truth_cell_richness_cache <- new.env()
+
+#' True species richness per grid cell of the truth a sample file was drawn from
+#'
+#' Baseline samples get `baseline_richness`. Samples of a truth organism get the
+#' per-cell richness of that truth, from the truth set the sample belongs to
+#' (the newest set written at or before the sample's timestamp): read from
+#' <level>.<type>.cellRichness_<stamp>.csv (written by 1-SimTruthScenarios.R)
+#' or, for truth sets without that file, counted from the truth dataset itself.
+#'
+#' @param input_file Character. Basename of the sample .RData file.
+#' @param baseline_richness data.frame (grid_id, n_true) of the baseline truth.
+#' @param truth_dir Folder holding the truth datasets.
+#' @param verbose Logical. Default TRUE.
+#' @return data.frame with grid_id and n_true (no rows, with a warning, if the
+#'   truth cannot be found: the true completeness of that sample is then NA).
+true_richness_for_input <- function(input_file, baseline_richness = true_richness,
+                                    truth_dir = truth_dataset_dir, verbose = TRUE) {
+  file_name       <- basename(input_file)
+  organism_pattern <- "^(Endemism|Richness)\\.([^_]+)_.*$"
+  if (!grepl(organism_pattern, file_name)) return(baseline_richness)
+
+  dataset_type <- sub(organism_pattern, "\\1", file_name)
+  level        <- sub(organism_pattern, "\\2", file_name)
+  sample_stamp <- sub("^.*\\.sample_([0-9]{8}_[0-9]{6})\\.RData$", "\\1", file_name)
+
+  # Newest truth set of this type written at or before the sample (timestamps
+  # are YYYYMMDD_HHMMSS, so they compare chronologically as text)
+  truth_pattern <- paste0("^[^.]+\\.", dataset_type, "\\.sample_([0-9]{8}_[0-9]{6})\\.RData$")
+  truth_stamps  <- sort(unique(sub(truth_pattern, "\\1", list.files(truth_dir, pattern = truth_pattern))))
+  truth_stamps  <- truth_stamps[truth_stamps <= sample_stamp]
+  truth_stamp   <- if (length(truth_stamps) == 0) NA_character_ else truth_stamps[length(truth_stamps)]
+
+  cache_key <- paste(dataset_type, level, truth_stamp, sep = "|")
+  if (!is.null(truth_cell_richness_cache[[cache_key]])) return(truth_cell_richness_cache[[cache_key]])
+
+  file_stub     <- paste0(level, ".", dataset_type)
+  richness_file <- file.path(truth_dir, paste0(file_stub, ".cellRichness_", truth_stamp, ".csv"))
+  truth_file    <- file.path(truth_dir, paste0(file_stub, ".sample_", truth_stamp, ".RData"))
+  if (!is.na(truth_stamp) && file.exists(richness_file)) {
+    cell_richness <- read.csv(richness_file)[, c("grid_id", "n_true")]
+  } else if (!is.na(truth_stamp) && file.exists(truth_file)) {
+    if (verbose) message("  counting species per cell in ", basename(truth_file), " (no cellRichness file)")
+    truth_env   <- new.env()
+    truth_names <- load(truth_file, envir = truth_env)
+    truth_data  <- get(truth_names[1], envir = truth_env)
+    cell_richness <- as.data.frame(
+      data.table::data.table(grid_id = truth_data$grid_id, species = truth_data$species)[
+        , .(n_true = data.table::uniqueN(species)), by = grid_id])
+  } else {
+    warning("No truth dataset for ", file_name, " (", dataset_type, ".", level,
+            " at or before ", sample_stamp, "); its true completeness is NA.", call. = FALSE)
+    cell_richness <- data.frame(grid_id = integer(0), n_true = numeric(0))
+  }
+  if (verbose) {
+    message("  true richness per cell for ", dataset_type, ".", level, " (truth set ",
+            truth_stamp, "): ", nrow(cell_richness), " cells")
+  }
+  truth_cell_richness_cache[[cache_key]] <- cell_richness
+  cell_richness
+}
 
 #' Compute actual per-site sampling completeness for one sample dataset
 #'
@@ -277,13 +347,19 @@ compute_site_completeness <- function(occ_data,
 }
 
 # Folder holding the .RData sample datasets referenced by input_file
-sample_dataset_dir <- file.path(
-  "C:/Users/dominice/OneDrive - University of Illinois - Urbana",
-  "Projects/Peruvian Blattodea/Cockroaches in a coal mine",
+# Paths are relative to the project root (the previous hard-coded C:/Users/...
+# root only existed on the Windows machine).
+sample_dataset_dir <- c(
   # Abundance-based samples first, then the 2026-06 species-level samples, so
   # tables built from either round can be processed.
-  c("AmAni/5-SensitivityTesting/output/sampleDatasets_abund",
-    "AmAni/5-SensitivityTesting/output/sampleDatasets")
+  "./5-SensitivityTesting/output/sampleDatasets_abund",
+  "./5-SensitivityTesting/output/sampleDatasets"
+)
+# The 2026-06 species-level samples were archived on 2026-12-18; this path
+# (relative to the project root) finds them where that has been done.
+sample_dataset_dir <- c(
+  sample_dataset_dir,
+  "./5-SensitivityTesting/archive/2026-12-18_pre-abund/sampleDatasets"
 )
 
 #' Load the occurrence data.table from one sample-dataset .RData file
@@ -414,7 +490,9 @@ message("Computing completeness for ", length(unique_files), " unique input file
 
 completeness_lookup <- do.call(rbind, lapply(unique_files, function(fname) {
   occ_data      <- load_sample_dataset(fname, verbose = FALSE)
-  site_comp     <- compute_site_completeness(occ_data, true_richness)
+  # True richness of the truth this sample was drawn from (baseline, or the
+  # endemism / richness truth organism named in the file)
+  site_comp     <- compute_site_completeness(occ_data, true_richness_for_input(fname, verbose = FALSE))
   comp_stats    <- compute_completeness_stats(site_comp)
   est_stats     <- compute_estimated_completeness(occ_data)
   use_chao1     <- est_stats$has_counts

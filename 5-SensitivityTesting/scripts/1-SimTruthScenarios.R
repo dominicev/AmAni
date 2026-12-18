@@ -574,14 +574,49 @@ write.csv(weights_df2, outfile, row.names = FALSE)
 # The occurrence datasets
 
 
+#' Write the true species richness per grid cell of one truth dataset
+#'
+#' Small companion file of a truth dataset, <level>.<dataset_type>.cellRichness_
+#' <timestamp>.csv (same timestamp as the dataset). AmAni.testParamsSim.R and
+#' 5-IDParamSens.2.R read it to compute the TRUE per-cell completeness of the
+#' samples drawn from this truth, without loading the truth itself (the largest
+#' richness truth takes several GB).
+#'
+#' @param comm Truth dataset, one row per species x grid cell (species, grid_id).
+#' @param level Scenario level, as in the dataset file name (e.g. "veryLow").
+#' @param dataset_type "Endemism" or "Richness".
+#' @param timestamp Timestamp of the truth set (YYYYMMDD_HHMMSS).
+#' @param output_folder Folder of the truth datasets.
+#' @param verbose Logical. Default TRUE.
+#' @return Path of the file written, invisibly.
+write_truth_cell_richness <- function(comm, level, dataset_type, timestamp,
+                                      output_folder, verbose = TRUE) {
+  # Distinct species per cell (only the two columns needed, without geometry)
+  cell_richness <- data.table::data.table(grid_id = comm$grid_id, species = comm$species)[
+    , .(n_true = data.table::uniqueN(species)), by = grid_id]
+  data.table::setorder(cell_richness, grid_id)
+  outfile <- paste0(output_folder, level, ".", dataset_type, ".cellRichness_", timestamp, ".csv")
+  write.csv(cell_richness, outfile, row.names = FALSE)
+  if (verbose) {
+    message("write_truth_cell_richness: ", basename(outfile), " (", nrow(cell_richness),
+            " cells, ", min(cell_richness$n_true), "-", max(cell_richness$n_true), " species per cell)")
+  }
+  invisible(outfile)
+}
+
 #export each of the datasets
+# The polygons of the grid cells are saved once for the whole truth set, and the
+# datasets themselves without their geometry column (see "Truth datasets on
+# disk" in utils/helpers.R); load_truth_dataset() puts the geometry back.
+write_truth_cell_geometry(true_animal_occ_data, "Endemism", timestamp, output_folder)
 for (nm in names(all_comm)) {
   
   df <- all_comm[[nm]]
   
   outfile <- paste0(output_folder,paste0(nm, ".Endemism.sample_", timestamp, ".RData"))
   
-  save(df, file = outfile)
+  save_truth_dataset(df, outfile)
+  write_truth_cell_richness(df, nm, "Endemism", timestamp, output_folder)
   
   #write.csv(df, outfile, row.names = FALSE)
 }
@@ -672,6 +707,11 @@ ggplot(all_samples_R, aes(x = scenario, y = n_cells)) +
   labs(y = "Range size (grid cells, log scale)")
 
 
+# species_richness_sample() draws with replacement and gives every draw a unique
+# species ID (source name kept in `source_species`); rebuild_community() copies
+# the range of the source species to each ID. The richness truths therefore hold
+# exactly the requested number of species (e.g. 1,000,000 for "highest"), not
+# just the distinct source species that happened to be drawn.
 highestR_comm <- rebuild_community(setDT(true_animal_occ_data), highest_R, "highest")
 highR_comm <- rebuild_community(true_animal_occ_data, high_R, "high")
 mediumR_comm <- rebuild_community(true_animal_occ_data, medium_R, "medium")
@@ -689,6 +729,9 @@ all_comm_R <- list(
   low = lowR_comm,
   veryLow = veryLowR_comm
 )
+
+# Check: species per richness truth (should equal the requested richness)
+sapply(all_comm_R, function(comm) data.table::uniqueN(comm$species))
 
 all_comm_R_flat <- bind_rows(all_comm_R)
 
@@ -764,13 +807,15 @@ scenario_df_R <- bind_rows(scenario_list_R, .id = "scenario")
   write.csv(scenario_df_R, outfile, row.names = FALSE)}
 
 
-#export each of the datasets
+#export each of the datasets (geometry once per cell, as for the endemism truths)
+write_truth_cell_geometry(true_animal_occ_data, "Richness", timestamp, output_folder)
 for (nm in names(all_comm_R)) {
   
   df <- all_comm_R[[nm]]
   
   outfile <- paste0(output_folder,paste0(nm, ".Richness.sample_", timestamp, ".RData"))
-  save(df, file = outfile)
+  save_truth_dataset(df, outfile)
+  write_truth_cell_richness(df, nm, "Richness", timestamp, output_folder)
   #write.csv(df, outfile, row.names = FALSE)
 }
 

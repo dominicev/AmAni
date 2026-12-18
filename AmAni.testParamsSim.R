@@ -11,10 +11,14 @@ library(purrr)
 
 getwd()
 # --- import 1 dataset to confirm it can run on the format ---
-animal.dir<-"./2-ModellingAnimals/data"
+# Simulated model inputs get their own subfolder so they do not mix with the
+# empirical taxa in 2-ModellingAnimals/data/. Must stay under that data/ folder:
+# run_animal_model() takes data_file relative to 2-ModellingAnimals/.
+animal.dir<-"./2-ModellingAnimals/data/sim"
 # Abundance-based samples (with n_records), written by scripts 2 and 3 of
-# 5-SensitivityTesting. The 2026-06 species-level samples are in
-# ./5-SensitivityTesting/output/sampleDatasets/.
+# 5-SensitivityTesting. The 2026-06 species-level samples, and the inputs and
+# runs of the earlier rounds (sim_output/, p_output/), are archived in
+# ./5-SensitivityTesting/archive/2026-12-18_pre-abund/ (see its README.md).
 data.dir<-"./5-SensitivityTesting/output/sampleDatasets_abund/"
 
 # Cap on records per species x cell when a sample is written out for the animal
@@ -55,8 +59,14 @@ if (length(files_full) == 0) {
 }
 
 # Scenario sets run through the parameter grid: the organism-like sets, the
-# site-evenness set and the blocked few-cell set (script 2, section 10).
-sim_test_pattern <- "like|variedSiteEvenness|fewCellBlocks"
+# site-evenness set and the blocked few-cell set (script 2, section 10), all
+# sampled from the baseline truth, plus the samples of the alternative truth
+# organisms (3-SimBioSampleScenarios.R): variEndemSampling (6 endemism truths)
+# and variRichSampling (5 richness truths). Their scenario names start with
+# "Endemism." / "Richness."; everything that needs the truth (true richness,
+# per-cell true completeness, redraws) resolves it per sample from that name,
+# see truth_scenario_parts().
+sim_test_pattern <- "like|variedSiteEvenness|fewCellBlocks|variEndemSampling|variRichSampling"
 files_full_sub <- files_full[grepl(sim_test_pattern, files_full, ignore.case = TRUE)]
 files_short_sub <- files_short[grepl(sim_test_pattern, files_short, ignore.case = TRUE)]
 
@@ -93,14 +103,19 @@ lookup_truth_row <- function(truthInfo, level) {
 #' @param dataset_type "Endemism" or "Richness".
 #' @param level Scenario level from the sample name, e.g. "veryLow".
 #' @param truth_dir Folder holding <level>.<dataset_type>.sample_*.RData.
+#' @param truth_stamp Timestamp (YYYYMMDD_HHMMSS) of the truth set the sample was
+#'   drawn from (see truth_set_stamp()). NULL / NA = newest file, as before.
 #' @return Number of species in the truth dataset (NA with a warning if unknown).
 true_richness_for_scenario <- function(truth_row, dataset_type, level,
-                                       truth_dir = "./5-SensitivityTesting/output/trueDatasets/") {
+                                       truth_dir = sim_truth_dir,
+                                       truth_stamp = NULL) {
   if ("n_species" %in% names(truth_row) && !is.na(truth_row$n_species[1])) {
     return(truth_row$n_species[1])
   }
+  stamp_pattern <- if (is.null(truth_stamp) || is.na(truth_stamp)) ".*" else truth_stamp
   truth_files <- list.files(truth_dir, full.names = TRUE,
-                            pattern = paste0("^", level, "\\.", dataset_type, "\\.sample_.*\\.RData$"))
+                            pattern = paste0("^", level, "\\.", dataset_type, "\\.sample_",
+                                             stamp_pattern, "\\.RData$"))
   if (length(truth_files) == 0) {
     warning("No truth summary row or truth dataset for ", dataset_type, ".", level,
             "; true richness set to NA.", call. = FALSE)
@@ -109,6 +124,155 @@ true_richness_for_scenario <- function(truth_row, dataset_type, level,
   truth_env   <- new.env()
   truth_names <- load(sort(truth_files)[length(truth_files)], envir = truth_env)
   length(unique(get(truth_names[1], envir = truth_env)$species))
+}
+
+# --- Which truth set does a sample belong to? -------------------------------------
+# 1-SimTruthScenarios.R stamps every file of a truth set (the summary CSV and the
+# <level>.<Endemism|Richness>.sample_<stamp>.RData datasets) with the time the
+# set was written, and 3-SimBioSampleScenarios.R always samples the newest set.
+# The set a sample was drawn from is therefore the newest one written BEFORE the
+# sample. Resolving it per sample (instead of a hard-coded summary file name)
+# means resimulated truths are picked up automatically, and samples drawn from an
+# older truth set are still scored against that older set.
+sim_truth_dir <- "./5-SensitivityTesting/output/trueDatasets/"
+
+#' Timestamp embedded in a sample file name (...sample_YYYYMMDD_HHMMSS.RData)
+#' @param sample_file Path or name of a sample .RData file.
+#' @return Character timestamp.
+sample_file_stamp <- function(sample_file) {
+  sub("^.*\\.sample_([0-9]{8}_[0-9]{6})\\.RData$", "\\1", basename(sample_file))
+}
+
+#' Sample file name without its ".sample_<timestamp>.RData" ending
+#'
+#' Anchored on the timestamp: sub("\\.sample.*$", "", x) cuts
+#' "Endemism.sample_sample_variEndemSampling.sample_<stamp>.RData" (the endemism
+#' truth called "sample") at the FIRST ".sample" and returns "Endemism".
+#'
+#' @param sample_file Path(s) or name(s) of sample .RData files.
+#' @return Character vector, e.g. "Endemism.sample_sample_variEndemSampling".
+sample_file_base <- function(sample_file) {
+  sub("\\.sample_[0-9]{8}_[0-9]{6}\\.RData$", "", basename(sample_file))
+}
+
+#' Scenario set (test name) of a sample file: the last "_"-separated part of its base
+#' @param sample_file Path(s) or name(s) of sample .RData files.
+#' @return Character vector, e.g. "variEndemSampling", "roachLike2".
+sample_file_test_name <- function(sample_file) {
+  sub("^.*_", "", sample_file_base(sample_file))
+}
+
+#' Truth organism a scenario was sampled from
+#'
+#' @param scenario Scenario name of a sample (unique(df$scenario)).
+#' @return NULL for a sample of the baseline truth; for a scenario named
+#'   "<Endemism|Richness>.<level>" a list: dataset_type, level.
+truth_scenario_parts <- function(scenario) {
+  scenario <- as.character(scenario)
+  if (length(scenario) != 1 || !grepl("^(Endemism|Richness)\\.", scenario)) return(NULL)
+  scenario_parts <- strsplit(scenario, ".", fixed = TRUE)[[1]]
+  list(dataset_type = scenario_parts[1], level = scenario_parts[2])
+}
+
+# Per-cell true richness of the truth organisms, filled by true_richness_for_sample()
+sim_truth_cell_cache <- new.env()
+
+#' True species richness per grid cell of the truth a sample was drawn from
+#'
+#' Samples of the baseline truth get `baseline_richness`. Samples of a truth
+#' organism ("Endemism.<level>" / "Richness.<level>") get the per-cell richness
+#' of THAT truth, from the truth set the sample was drawn from: read from
+#' <level>.<type>.cellRichness_<stamp>.csv (written by 1-SimTruthScenarios.R)
+#' or, for truth sets without that file, counted from the truth dataset itself.
+#' Dividing a truth organism's sample by the baseline richness would give a
+#' meaningless "true completeness" (above 1 for the richness truths, whose
+#' cells hold more species than the baseline).
+#'
+#' @param scenario Scenario name of the sample (unique(df$scenario)).
+#' @param sample_file Path or name of the sample file; its timestamp selects
+#'   the truth set.
+#' @param baseline_richness data.frame (grid_id, n_true) of the baseline truth.
+#'   Default: the global `true_richness`.
+#' @param truth_dir Folder holding the truth datasets.
+#' @param verbose Logical. Default TRUE.
+#' @return data.frame with grid_id and n_true (no rows, with a warning, if the
+#'   truth cannot be found: true completeness is then NA for that sample).
+true_richness_for_sample <- function(scenario, sample_file,
+                                     baseline_richness = true_richness,
+                                     truth_dir = sim_truth_dir, verbose = TRUE) {
+  truth_parts <- truth_scenario_parts(scenario)
+  if (is.null(truth_parts)) return(baseline_richness)
+
+  truth_stamp <- truth_set_stamp(truth_parts$dataset_type, sample_file_stamp(sample_file), truth_dir)
+  cache_key   <- paste(truth_parts$dataset_type, truth_parts$level, truth_stamp, sep = "|")
+  if (!is.null(sim_truth_cell_cache[[cache_key]])) return(sim_truth_cell_cache[[cache_key]])
+
+  file_stub     <- paste0(truth_parts$level, ".", truth_parts$dataset_type)
+  richness_file <- file.path(truth_dir, paste0(file_stub, ".cellRichness_", truth_stamp, ".csv"))
+  truth_file    <- file.path(truth_dir, paste0(file_stub, ".sample_", truth_stamp, ".RData"))
+  if (!is.na(truth_stamp) && file.exists(richness_file)) {
+    cell_richness <- read.csv(richness_file)[, c("grid_id", "n_true")]
+  } else if (!is.na(truth_stamp) && file.exists(truth_file)) {
+    if (verbose) message("  counting species per cell in ", basename(truth_file), " (no cellRichness file)")
+    truth_env   <- new.env()
+    truth_names <- load(truth_file, envir = truth_env)
+    truth_data  <- get(truth_names[1], envir = truth_env)
+    cell_richness <- as.data.frame(
+      data.table::data.table(grid_id = truth_data$grid_id, species = truth_data$species)[
+        , .(n_true = data.table::uniqueN(species)), by = grid_id])
+  } else {
+    warning("No truth dataset for scenario '", scenario, "' at or before sample ",
+            sample_file_stamp(sample_file), "; its true completeness is NA.", call. = FALSE)
+    cell_richness <- data.frame(grid_id = integer(0), n_true = numeric(0))
+  }
+  if (verbose) {
+    message("  true richness per cell for ", scenario, " (truth set ", truth_stamp, "): ",
+            nrow(cell_richness), " cells")
+  }
+  sim_truth_cell_cache[[cache_key]] <- cell_richness
+  cell_richness
+}
+
+#' Timestamp of the truth set a sample was drawn from
+#'
+#' @param dataset_type "Endemism" or "Richness".
+#' @param sample_stamp Timestamp of the sample (sample_file_stamp()). NULL = no
+#'   upper limit, i.e. the newest truth set.
+#' @param truth_dir Folder holding the truth datasets.
+#' @return Timestamp of the newest truth set of that type written at or before
+#'   `sample_stamp`; NA_character_ if there is none.
+truth_set_stamp <- function(dataset_type, sample_stamp = NULL, truth_dir = sim_truth_dir) {
+  truth_pattern <- paste0("^[^.]+\\.", dataset_type, "\\.sample_([0-9]{8}_[0-9]{6})\\.RData$")
+  truth_files   <- list.files(truth_dir, pattern = truth_pattern)
+  truth_stamps  <- sort(unique(sub(truth_pattern, "\\1", truth_files)))
+  # Timestamps are YYYYMMDD_HHMMSS, so they sort (and compare) chronologically
+  if (!is.null(sample_stamp)) truth_stamps <- truth_stamps[truth_stamps <= sample_stamp]
+  if (length(truth_stamps) == 0) return(NA_character_)
+  truth_stamps[length(truth_stamps)]
+}
+
+#' Read the summary CSV of the truth set a sample was drawn from
+#'
+#' @param dataset_type "Endemism" or "Richness".
+#' @param sample_stamp Timestamp of the sample; NULL = newest truth set.
+#' @param truth_dir Folder holding the truth datasets and their summaries.
+#' @param verbose Logical. Report which truth set is used. Default FALSE.
+#' @return list: truth_stamp, truthfile, truthInfo (data.frame; NULL with a
+#'   warning if no truth set or no summary CSV for it exists).
+read_truth_summary <- function(dataset_type, sample_stamp = NULL,
+                               truth_dir = sim_truth_dir, verbose = FALSE) {
+  summary_prefix <- c(Endemism = "endemismSamples", Richness = "richnessSamples")[[dataset_type]]
+  truth_stamp    <- truth_set_stamp(dataset_type, sample_stamp, truth_dir)
+  truthfile      <- file.path(truth_dir, paste0(summary_prefix, ".summary_", truth_stamp, ".csv"))
+  if (is.na(truth_stamp) || !file.exists(truthfile)) {
+    warning("No ", dataset_type, " truth summary in ", truth_dir,
+            if (!is.null(sample_stamp)) paste0(" written at or before sample ", sample_stamp),
+            if (!is.na(truth_stamp)) paste0(" (expected ", basename(truthfile), ")"),
+            ".", call. = FALSE)
+    return(list(truth_stamp = truth_stamp, truthfile = NA_character_, truthInfo = NULL))
+  }
+  if (verbose) message("  truth set for ", dataset_type, ": ", truth_stamp)
+  list(truth_stamp = truth_stamp, truthfile = truthfile, truthInfo = read.csv(truthfile))
 }
 
 # --- Superseded samples -----------------------------------------------------------
@@ -142,7 +306,9 @@ length(files_full_sub)
 # --- Output root for this round of simulations --------------------------------
 # run_animal_model() writes to "<prefix>output/" and the scrape further down
 # reads the same root. A fresh prefix keeps this training round apart from the
-# 2026-08 runs in p_output/, which were made with the previous surrogate model:
+# 2026-08 runs in p_output/ (now archived under
+# 5-SensitivityTesting/archive/2026-12-18_pre-abund/), which were made with the
+# previous surrogate model:
 # the scrape pools every run folder AND its archive/ subfolders as replicates,
 # so the two rounds must not share a root.
 sim_output_prefix <- "p2_"
@@ -175,6 +341,19 @@ sim_abundance_seed_redraw <- 4318L        # keep equal to sim_abundance_seed in 
 sim_last_run              <- NULL         # set by run_one_sim(): folder targeted by the latest call
 sim_redraw_cache          <- new.env()    # truth + GBIF data, loaded once on the first redraw
 
+# Latent abundances of the truth organisms, as 3-SimBioSampleScenarios.R assigns
+# them: truth i of a dataset type gets seed  base + offset + i,  with i its
+# position in that script's scenario_levels. KEEP ALL THREE EQUAL to that script
+# (sim_abundance_seed, the seed_offset passed to add_abundance_to_truths() and
+# the order of scenario_levels), otherwise a redraw samples different abundances
+# than the original sample did.
+sim_truth_abundance_seed_redraw <- 7261L
+sim_truth_seed_offset_redraw    <- c(Endemism = 10L, Richness = 20L)
+sim_truth_levels_redraw         <- list(
+  Endemism = c("veryLow", "low", "medium", "high", "sample", "true"),
+  Richness = c("veryLow", "low", "medium", "high", "highest")
+)
+
 #' Record that a sample file has been replaced by a redraw
 #' @param old_file,new_file Paths of the failed sample and of its replacement.
 #' @param reason Character. Why the old sample was replaced.
@@ -202,8 +381,8 @@ read_sample_design <- function(sample_file) {
   sample_env   <- new.env()
   sample_names <- load(sample_file, envir = sample_env)
   scenario     <- as.character(unique(get(sample_names[1], envir = sample_env)$scenario))
-  file_base    <- sub("\\.sample_.*$", "", basename(sample_file))
-  stamp        <- sub("^.*\\.sample_([0-9]{8}_[0-9]{6})\\.RData$", "\\1", basename(sample_file))
+  file_base    <- sample_file_base(sample_file)
+  stamp        <- sample_file_stamp(sample_file)
   prefix       <- sub("^.*_", "", file_base)
   stopifnot(length(scenario) == 1,
             startsWith(file_base, paste0(scenario, "_")),
@@ -219,29 +398,91 @@ read_sample_design <- function(sample_file) {
 }
 
 #' Truth and GBIF data needed to redraw a sample (loaded once, then cached)
+#'
+#' The truth is the one the ORIGINAL sample was drawn from: the baseline truth,
+#' or, for a scenario named "Endemism.<level>" / "Richness.<level>", that truth
+#' organism from the truth set the sample belongs to, with the latent abundances
+#' 3-SimBioSampleScenarios.R gave it (same data, same seed). The baseline truth
+#' stays cached; of the truth organisms only the last one used is kept, since
+#' the largest (Richness.highest) takes several GB.
+#'
+#' @param sample_design Output of read_sample_design() for the original sample.
+#'   NULL = baseline truth.
 #' @param verbose Logical. Default TRUE.
-#' @return list: truth (baseline truth with latent abundances), gbif.
-load_redraw_inputs <- function(verbose = TRUE) {
-  if (is.null(sim_redraw_cache$truth)) {
-    if (verbose) message("Loading truth and GBIF data for redraws (once)...")
+#' @return list: truth (with latent abundances), gbif.
+load_redraw_inputs <- function(sample_design = NULL, verbose = TRUE) {
+  load_first <- function(path) {
+    load_env <- new.env()
+    get(load(path, envir = load_env)[1], envir = load_env)
+  }
+  # --- GBIF sample data and empirical record counts (shared by every truth) ---
+  if (is.null(sim_redraw_cache$gbif)) {
+    if (verbose) message("Loading GBIF data for redraws (once)...")
     source("./5-SensitivityTesting/scripts/utils/helpers.R")
     source("./5-SensitivityTesting/scripts/utils/samplingFunctions.R")
     source("./5-SensitivityTesting/scripts/utils/outputSample.R")
-    load_first <- function(path) {
-      load_env <- new.env()
-      get(load(path, envir = load_env)[1], envir = load_env)
-    }
-    gbif  <- load_first("./5-SensitivityTesting/data/rawData/animal_grid_data.RData")
-    truth <- load_first("./5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData")
-    truth$species <- truth$scientificName
-    # Same latent abundances as 2-SimBaselSampleScenarios.R (same data, same seed)
-    truth <- assign_latent_abundance(truth, empirical_record_counts(gbif, verbose = verbose),
-                                     abundance_col = sim_abundance_col_redraw,
-                                     seed = sim_abundance_seed_redraw, verbose = verbose)
-    sim_redraw_cache$truth <- truth
-    sim_redraw_cache$gbif  <- gbif
+    gbif <- load_first("./5-SensitivityTesting/data/rawData/animal_grid_data.RData")
+    sim_redraw_cache$gbif          <- gbif
+    sim_redraw_cache$record_counts <- empirical_record_counts(gbif, verbose = verbose)
   }
-  list(truth = sim_redraw_cache$truth, gbif = sim_redraw_cache$gbif)
+  truth_parts <- if (is.null(sample_design)) NULL else truth_scenario_parts(sample_design$scenario)
+
+  # --- Baseline truth -----------------------------------------------------------
+  if (is.null(truth_parts)) {
+    if (is.null(sim_redraw_cache$truth)) {
+      if (verbose) message("Loading baseline truth for redraws (once)...")
+      truth <- load_first("./5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData")
+      truth$species <- truth$scientificName
+      # Same latent abundances as 2-SimBaselSampleScenarios.R (same data, same seed)
+      truth <- assign_latent_abundance(truth, sim_redraw_cache$record_counts,
+                                       abundance_col = sim_abundance_col_redraw,
+                                       seed = sim_abundance_seed_redraw, verbose = verbose)
+      sim_redraw_cache$truth <- truth
+    }
+    return(list(truth = sim_redraw_cache$truth, gbif = sim_redraw_cache$gbif))
+  }
+
+  # --- Truth organism -----------------------------------------------------------
+  dataset_type <- truth_parts$dataset_type
+  level        <- truth_parts$level
+  truth_stamp  <- truth_set_stamp(dataset_type, sample_file_stamp(sample_design$sample_file))
+  if (is.na(truth_stamp)) {
+    stop("No ", dataset_type, " truth set at or before sample ",
+         basename(sample_design$sample_file), "; it cannot be redrawn.")
+  }
+  # The redraw gets a new timestamp, and the scrape assigns every sample to the
+  # newest truth set written before it. A redraw from an older set would then be
+  # scored against the wrong truth.
+  if (!identical(truth_stamp, truth_set_stamp(dataset_type))) {
+    stop(basename(sample_design$sample_file), " was drawn from the ", dataset_type,
+         " truth set ", truth_stamp, ", but a newer set (", truth_set_stamp(dataset_type),
+         ") exists. Re-run 3-SimBioSampleScenarios.R on the new truths instead of redrawing.")
+  }
+  truth_key <- paste(dataset_type, level, truth_stamp, sep = "|")
+  if (!identical(sim_redraw_cache$organism_key, truth_key)) {
+    truth_file <- file.path(sim_truth_dir, paste0(level, ".", dataset_type, ".sample_", truth_stamp, ".RData"))
+    level_idx  <- match(level, sim_truth_levels_redraw[[dataset_type]])
+    if (!file.exists(truth_file)) stop("Truth dataset not found: ", truth_file)
+    if (is.na(level_idx)) {
+      stop("Level '", level, "' is not in sim_truth_levels_redraw$", dataset_type,
+           "; its abundance seed is unknown.")
+    }
+    if (verbose) message("Loading truth ", basename(truth_file), " for redraws...")
+    # Drop the previous organism first so two large truths are never held at once
+    sim_redraw_cache$organism_truth <- NULL
+    sim_redraw_cache$organism_key   <- NULL
+    # load_truth_dataset() (utils/helpers.R, sourced above): as script 3 loads it,
+    # including the geometry column when the truth was saved without one
+    truth <- load_truth_dataset(truth_file, verbose = verbose)
+    # Same latent abundances as 3-SimBioSampleScenarios.R (same data, same seed)
+    truth <- assign_latent_abundance(
+      truth, sim_redraw_cache$record_counts, abundance_col = sim_abundance_col_redraw,
+      seed = sim_truth_abundance_seed_redraw + sim_truth_seed_offset_redraw[[dataset_type]] + level_idx,
+      verbose = verbose)
+    sim_redraw_cache$organism_truth <- truth
+    sim_redraw_cache$organism_key   <- truth_key
+  }
+  list(truth = sim_redraw_cache$organism_truth, gbif = sim_redraw_cache$gbif)
 }
 
 #' Draw a replacement sample with the design of an existing one
@@ -260,7 +501,8 @@ redraw_sample <- function(sample_design, attempt, verbose = TRUE) {
     stop("Redrawing is implemented for abundance-based samples only: ",
          basename(sample_design$sample_file))
   }
-  inputs     <- load_redraw_inputs(verbose = verbose)
+  # Truth the original sample was drawn from (baseline or a truth organism)
+  inputs     <- load_redraw_inputs(sample_design, verbose = verbose)
   na_to_null <- function(x) if (length(x) == 0 || is.na(x)) NULL else x
   new_seed   <- if (is.na(design$seed)) NULL else as.integer(design$seed) + 20000L + as.integer(attempt)
   if (verbose) {
@@ -283,7 +525,7 @@ redraw_sample <- function(sample_design, attempt, verbose = TRUE) {
   file_base    <- paste0(sample_design$scenario, "_", sample_design$sampling_level, "_", sample_design$prefix)
   is_this_base <- function() {
     sample_files <- list.files(data.dir, pattern = "\\.RData$")
-    sample_files[sub("\\.sample_.*$", "", sample_files) == file_base]
+    sample_files[sample_file_base(sample_files) == file_base]
   }
   files_before <- is_this_base()
   Sys.sleep(1.1)   # file names carry a timestamp to the second
@@ -592,6 +834,132 @@ run_specs <- if (rerun_incomplete_only) {
 }
 message("Simulation runs queued: ", nrow(run_specs), " -> ", sim_output_root)
 
+# =============================================================================
+# Sample loading and model-input preparation (one definition for every step)
+# -----------------------------------------------------------------------------
+# The run grid, the completeness sweep and the scrape each used to load the
+# sample, add coordinates and build the export table and the folder name with
+# their own copy of the code, and the run grid repeated all of it, and wrote an
+# identical input CSV, for each of the parameter settings of a sample.
+#   load_sim_sample()    - the sample and the names derived from it (all steps)
+#   prepare_sim_sample() - + cell-centre coordinates and the export table
+#                          (run grid and sweep; the scrape does not need them)
+#   ensure_sim_input()   - the model input CSV of a sample, written ONCE and
+#                          shared by all of its parameter settings
+# =============================================================================
+
+#' Load one sample dataset and the names derived from it
+#'
+#' @param sample_file Path of a sample .RData file.
+#' @return list: sample_file, df (the sample, one row per species x cell),
+#'   scenario, test_name (scenario set) and base_folder
+#'   ("sim_<scenario>_<test_name>_<token>", the stem of every run folder of
+#'   this sample; the token makes it unique per sample file).
+load_sim_sample <- function(sample_file) {
+  sample_env   <- new.env()
+  sample_names <- load(sample_file, envir = sample_env)
+  df           <- get(sample_names[1], envir = sample_env)
+  scenario     <- as.character(unique(df$scenario))
+  if (length(scenario) != 1) {
+    stop("Expected one scenario in ", basename(sample_file), ", found ", length(scenario))
+  }
+  test_name <- sample_file_test_name(sample_file)
+  list(sample_file = sample_file, df = df, scenario = scenario, test_name = test_name,
+       base_folder = paste0("sim_", scenario, "_", test_name, "_", sample_file_token(sample_file)))
+}
+
+#' A sample ready for the animal model: coordinates added, export table built
+#'
+#' Cell centres are computed once per grid cell and matched to the rows (a
+#' sample has many rows per cell), instead of once per row.
+#'
+#' @param sample_file Path of a sample .RData file.
+#' @return The list of load_sim_sample() with df gaining occurrenceStatus,
+#'   decimalLongitude and decimalLatitude, plus export_all: the Darwin Core
+#'   table (sim_export_table(), one row per record) with grid_id kept so cells
+#'   can be subset. Drop grid_id before writing a model input.
+prepare_sim_sample <- function(sample_file) {
+  sample_info <- load_sim_sample(sample_file)
+  df <- data.table::copy(data.table::as.data.table(sample_info$df))
+  df[["occurrenceStatus"]] <- rep("PRESENT", nrow(df))
+
+  # Centre of every sampled grid cell in WGS84 (flat maths, as before: s2 off)
+  first_of_cell <- !duplicated(df$grid_id)
+  geom_wgs84    <- st_transform(df$geometry[first_of_cell], 4326)
+  s2_was_on     <- suppressMessages(sf_use_s2(FALSE))
+  centroids     <- st_coordinates(st_centroid(geom_wgs84))
+  suppressMessages(sf_use_s2(s2_was_on))
+  cell_idx      <- match(df$grid_id, df$grid_id[first_of_cell])
+  df[, `:=`(
+    decimalLongitude = centroids[cell_idx, "X"],
+    decimalLatitude  = centroids[cell_idx, "Y"]
+  )]
+
+  sample_info$df         <- df
+  sample_info$export_all <- sim_export_table(df, keep = "grid_id")
+  sample_info
+}
+
+# Model inputs already written in this session (one entry per sample file)
+sim_input_registry <- new.env()
+
+#' Model input CSV of a sample, written once and shared by all its settings
+#'
+#' The input is the same for every parameter setting of a sample, so it lives
+#' in one folder, <animal.dir>/<base_folder>_input/, and every setting's run
+#' points at it. It is written the first time the sample is asked for in a
+#' session (through a temporary file and a rename, so a reader never sees a
+#' half-written file) and reused afterwards without loading the sample again.
+#'
+#' @param sample_file Path of a sample .RData file.
+#' @param verbose Logical. Default TRUE.
+#' @return list: sample_file, scenario, test_name, base_folder, full_path (the
+#'   CSV), n_rows.
+ensure_sim_input <- function(sample_file, verbose = TRUE) {
+  registry_key <- basename(sample_file)
+  sim_input    <- sim_input_registry[[registry_key]]
+  if (!is.null(sim_input) && file.exists(sim_input$full_path)) return(sim_input)
+
+  sample_info  <- prepare_sim_sample(sample_file)
+  input_folder <- paste0(sample_info$base_folder, "_input")
+  target_dir   <- file.path(animal.dir, input_folder)
+  full_path    <- file.path(target_dir, paste0(input_folder, "_Data.csv"))
+  if (!dir.exists(target_dir)) dir.create(target_dir, recursive = TRUE)
+
+  final_export <- sample_info$export_all[, setdiff(names(sample_info$export_all), "grid_id"), drop = FALSE]
+  tmp_path     <- paste0(full_path, ".tmp", Sys.getpid())
+  write.csv(final_export, tmp_path, row.names = FALSE)
+  if (!file.rename(tmp_path, full_path)) stop("Could not write model input: ", full_path)
+  if (verbose) message("Model input written: ", full_path, " (", nrow(final_export), " rows)")
+
+  sim_input <- list(sample_file = sample_file, scenario = sample_info$scenario,
+                    test_name = sample_info$test_name, base_folder = sample_info$base_folder,
+                    full_path = full_path, n_rows = nrow(final_export))
+  sim_input_registry[[registry_key]] <- sim_input
+  sim_input
+}
+
+#' Write the model inputs of a set of samples and list them
+#'
+#' Run before the grid so every input exists up front (and, for a parallel
+#' grid, so no two workers prepare the same sample).
+#'
+#' @param sample_files Paths of sample .RData files (default: files_full_sub).
+#' @param verbose Logical. Default TRUE.
+#' @return data.frame, one row per sample: sample_file, scenario, test_name,
+#'   base_folder, full_path, n_rows.
+prepare_sim_inputs <- function(sample_files = files_full_sub, verbose = TRUE) {
+  input_list <- lapply(sample_files, function(sample_file) {
+    as.data.frame(ensure_sim_input(sample_file, verbose = FALSE), stringsAsFactors = FALSE)
+  })
+  sim_input_table <- do.call(rbind, input_list)
+  if (verbose) {
+    message("Model inputs ready: ", nrow(sim_input_table), " samples, ",
+            sum(sim_input_table$n_rows), " rows in total, under ", animal.dir)
+  }
+  sim_input_table
+}
+
 #' Run the animal model for one (sample file, setting) pair
 #'
 #' Was the body of the main run loop; it is a function so that redrawn samples
@@ -608,63 +976,11 @@ run_one_sim <- function(fn, set) {
   sim_last_run <<- NULL
   tryCatch({
   
-    loaded_objects <- load(files_full_sub[fn])
-    fnElem<-unlist(lapply(  unlist(strsplit(basename(files_full_sub[fn]), split="\\.")), function(x){strsplit(x, "_")}))
-    
-    # alternatve code for fnElem 
-    # m <- regmatches(basename(files_full_sub[fn]),
-    #             regexpr("^(?P<term>[^.]+)\\.(?P<scen>[^_]+)_(?P<level>[^_]+)_(?P<rep>\\d+)\\.RData$",
-    #                     basename(files_full_sub[fn]), perl = TRUE))
-    
-    
-    
-    # names(df)
-    # unique(df$scenario )
-    # head(df)
-    # 
-    occurrenceStatusVector<-rep("PRESENT",length(df$scientificName))
-    df[["occurrenceStatus"]]<-occurrenceStatusVector
-    
-    # 1. Transform JUST the geometry column (sf knows how to handle an sfc column directly)
-    geom_wgs84 <- st_transform(df$geometry, 4326)
-    
-    # 2. Turn off s2 temporarily for lightning-fast flat math
-    sf_use_s2(FALSE)
-    centroids <- st_coordinates(st_centroid(geom_wgs84))
-    sf_use_s2(TRUE) # turn it back on
-    
-    # 3. Use data.table syntax (:=) to add the columns instantly in-place
-    df[, `:=`(
-      decimalLongitude = centroids[, "X"],
-      decimalLatitude  = centroids[, "Y"]
-    )]
-    
-    # 4. Subset for DarwinCore Export
-    # We drop 'geometry' because CSVs cannot store spatial polygons
-    final_export <- sim_export_table(df)  # one row per record when the sample has n_records
-    
-    # 1. Build the folder name and target directory path
-    folder_name <- paste0("sim_", unique(df$scenario), "_", 
-                          if(length(fnElem)==7){ fnElem[3]}
-                             else {fnElem[4]}
-                          , "_", sample_file_token(files_full_sub[fn])  # unique per sample file
-                          , "_",toString(set))
-    target_dir  <- file.path(animal.dir, folder_name)
-    
-    # 2. Build the full file path where the CSV will live
-    file_name   <- paste0(folder_name, "_Data.csv")
-    full_path   <- file.path(target_dir, file_name)
-    
-    # 3. Create the folder if it doesn't exist yet
-    # (recursive = TRUE ensures all parent folders are built if missing)
-    if (!dir.exists(target_dir)) {
-      dir.create(target_dir, recursive = TRUE)
-    }
-    
-    
-    
-    # 4. Now export the CSV safely
-    write.csv(final_export, full_path, row.names = FALSE)
+    # Model input of this sample: written once, shared by all of its settings
+    # (see ensure_sim_input()). Only the run folder differs between settings.
+    sim_input   <- ensure_sim_input(files_full_sub[fn])
+    folder_name <- paste0(sim_input$base_folder, "_", toString(set))
+    full_path   <- sim_input$full_path
 
     # Suffix run_animal_model() appends to the output folder for this run
     run_suffix <- paste0("_", toString(set))
@@ -715,6 +1031,61 @@ if (existingOut) {
     message("Error at iteration ", fn, ": ", conditionMessage(e))
   })
 }
+
+#' Build (or load) the plant-side caches of count-only runs before the grid
+#'
+#' Count-only runs take the plant inputs that do not depend on the animal data
+#' from two caches per plant-data type (2-ModellingAnimals/scripts/utils/
+#' plantSideCache.R): the plant-side cache (grid, plant range sizes, species x
+#' cell pairs) and the Amazon-clip cache (grid clipped to the basin). Each is
+#' built by the first run that needs it and written to
+#' 1-FilteringPlantData/output/. Building them here, before any model run,
+#' (a) takes that cost out of the first runs and (b) means no two runs ever
+#' build or write the same cache at the same time, which matters as soon as
+#' runs are made in parallel. The calls and inputs are those of the pipeline
+#' (run_animal_model() and ModelAnimal.R), so the caches carry the stamps the
+#' runs expect and are reused, not rebuilt.
+#'
+#' @param fill_plants_levels Logical vector. Plant-data types to warm.
+#' @param project_dir Character. Project root (default: the working directory).
+#' @param verbose Logical. Default TRUE.
+#' @return data.frame, one row per cache: cache, fill_plants, cache_source
+#'   ("built", "disk" or "memory"), file, size_mb.
+warm_plant_caches <- function(fill_plants_levels = c(FALSE, TRUE),
+                              project_dir = getwd(), verbose = TRUE) {
+  dataDir         <- file.path(project_dir, "1-FilteringPlantData", "output")
+  amazon_shp_file <- file.path(project_dir, "0-CuratingPlantData", "data", "amazon_shapefile",
+                               "amazon_sensulatissimo_gmm_v1.shp")
+  source(file.path(project_dir, "2-ModellingAnimals", "scripts", "utils", "plantSideCache.R"))
+  cache_log <- NULL
+  for (fill_plants in fill_plants_levels) {
+    # 1. Plant-side cache: same call as run_animal_model()
+    plant_side <- get_plant_side_cache(fill_plants, dataDir, verbose = verbose)
+    # 2. Amazon-clip cache: same grid as ModelAnimal.R (the endemism grid, with
+    #    grid_id.x renamed to grid_id) and the same shapefile
+    grid_sf <- readRDS(plant_data_files(fill_plants, dataDir)$endemism)
+    names(grid_sf)[names(grid_sf) == "grid_id.x"] <- "grid_id"
+    clip_cache <- get_amazon_clip_cache(grid_sf, fill_plants = fill_plants, dataDir = dataDir,
+                                        shapefile = amazon_shp_file, verbose = verbose)
+    cache_files <- file.path(dataDir, paste0(c("plant_side_", "amazon_clip_"),
+                                             if (fill_plants) "filled" else "unfilled", "_cache.rds"))
+    cache_log <- rbind(cache_log, data.frame(
+      cache        = c("plant_side", "amazon_clip"),
+      fill_plants  = fill_plants,
+      cache_source = c(plant_side$cache_source, clip_cache$cache_source),
+      file         = basename(cache_files),
+      size_mb      = round(file.size(cache_files) / 2^20, 1),
+      stringsAsFactors = FALSE))
+  }
+  cache_log
+}
+
+# --- Before the grid: plant caches and model inputs ---------------------------------
+# Both are done once, up front: the caches so no run has to build them, the
+# inputs so each sample's CSV exists before any of its settings is run.
+sim_plant_cache_log <- warm_plant_caches()
+print(sim_plant_cache_log)
+sim_input_table <- prepare_sim_inputs(files_full_sub)
 
 # --- Run the grid ------------------------------------------------------------------
 run_specs$sample_file <- files_full_sub[run_specs$fn]
@@ -977,15 +1348,17 @@ completeness_floors <- c(0.3, 0.5, 0.7, 0.9)
 
 #load the true richness
 true_env <- new.env()
+# Relative to the project root, like every other path in this script (the
+# previous hard-coded C:/Users/... path only existed on the Windows machine).
 true_names <- load(
-  file.path("C:/Users/dominice/OneDrive - University of Illinois - Urbana",
-            "Projects/Peruvian Blattodea/Cockroaches in a coal mine",
-            "AmAni/5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData"),
+  "./5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData",
   envir = true_env
 )
 true_data <- as.data.frame(get(true_names[1], envir = true_env))
 
-# True species richness per grid cell (distinct species present in truth)
+# True species richness per grid cell (distinct species present in truth).
+# This is the BASELINE truth; samples of the endemism / richness truth organisms
+# get the richness of their own truth through true_richness_for_sample().
 true_richness <- aggregate(
   list(n_true = true_data$species),
   by  = list(grid_id = true_data$grid_id),
@@ -1003,7 +1376,7 @@ true_richness <- aggregate(
 # the 11 most-recent versions here. The other 11 (older timestamps) can be run
 # later -- e.g. swap tail(...) for head(...) in the dedup below, or drop the
 # dedup entirely to process all 22.
-sens_base <- sub("\\.sample.*$", "", basename(files_full_sub))
+sens_base <- sample_file_base(files_full_sub)
 sens_idx  <- which(!grepl("roachLike", basename(files_full_sub)) &
                      !grepl("^even_",   basename(files_full_sub)) &
                      # few-cell designs have too few cells to thin further
@@ -1024,60 +1397,30 @@ set <- "comp"
 for (fn in sens_idx) {
   tryCatch({
     
-    loaded_objects <- load(files_full_sub[fn])
+    # Sample with coordinates and export table (same preparation as the run grid)
+    sample_info <- prepare_sim_sample(files_full_sub[fn])
+    df          <- sample_info$df
     
     # Per-cell completeness of this sample.
     # FIX: use `<-` (was `<`, a comparison) and pass the loaded data frame `df`,
     # not `loaded_objects` (the character vector of object names from load()).
     # Per-cell completeness the floors apply to (Chao1 by default; see
     # sweep_completeness_source) and the source actually used for this dataset.
-    sc_cells <- sweep_cell_completeness(df, true_richness)
+    # True richness per cell is that of the truth THIS sample was drawn from
+    # (baseline, or the endemism / richness truth organism).
+    sc_cells <- sweep_cell_completeness(
+      df, true_richness_for_sample(unique(df$scenario), files_full_sub[fn]))
     sweep_source_used <- attr(sc_cells, "completeness_source")
     comp_stats <- compute_completeness_stats(sc_cells)
     meanSamplingCompletionOfAllCells <- comp_stats$comp_mean
     
-    fnElem<-unlist(lapply(  unlist(strsplit(basename(files_full_sub[fn]), split="\\.")), function(x){strsplit(x, "_")}))
-    
-    # alternatve code for fnElem 
-    # m <- regmatches(basename(files_full_sub[fn]),
-    #             regexpr("^(?P<term>[^.]+)\\.(?P<scen>[^_]+)_(?P<level>[^_]+)_(?P<rep>\\d+)\\.RData$",
-    #                     basename(files_full_sub[fn]), perl = TRUE))
-    
-    occurrenceStatusVector<-rep("PRESENT",length(df$scientificName))
-    df[["occurrenceStatus"]]<-occurrenceStatusVector
-    
-    # 1. Transform JUST the geometry column (sf knows how to handle an sfc column directly)
-    geom_wgs84 <- st_transform(df$geometry, 4326)
-    
-    # 2. Turn off s2 temporarily for lightning-fast flat math
-    sf_use_s2(FALSE)
-    centroids <- st_coordinates(st_centroid(geom_wgs84))
-    sf_use_s2(TRUE) # turn it back on
-    
-    # 3. Use data.table syntax (:=) to add the columns instantly in-place
-    df[, `:=`(
-      decimalLongitude = centroids[, "X"],
-      decimalLatitude  = centroids[, "Y"]
-    )]
-    
-    # 4. Build a DarwinCore export table, keeping grid_id so we can subset cells
-    #    by completeness floor below. grid_id is dropped before each CSV is written.
-    export_all <- as.data.frame(
-      df[, c("grid_id", "scientificName", "species",
-             "decimalLatitude", "decimalLongitude", "occurrenceStatus")]
-    )
-    
-    # Same table with one row per record when the sample has n_records
-    # (identical to the table built above for species-level samples).
-    export_all <- sim_export_table(df, keep = "grid_id")
+    # Darwin Core export table, with grid_id kept so cells can be subset by
+    # completeness floor below. grid_id is dropped before each CSV is written.
+    export_all <- sample_info$export_all
 
-    # Base folder identity for this dataset (scenario + level + set); the
-    # completeness floor is appended per run below so runs never collide.
-    base_folder <- paste0("sim_", unique(df$scenario), "_", 
-                          if(length(fnElem)==7){ fnElem[3]}
-                          else {fnElem[4]}
-                          , "_", sample_file_token(files_full_sub[fn])  # unique per sample file
-                          , "_",toString(set))
+    # Base folder identity for this dataset (scenario + set + sample token +
+    # "comp"); the completeness floor is appended per run below so runs never collide.
+    base_folder <- paste0(sample_info$base_folder, "_", toString(set))
     
     # --- Sweep each minimum per-cell completeness floor ---------------------
     for (floor_c in completeness_floors) {
@@ -1179,18 +1522,20 @@ list_idx <- 0
 comparisonList <- list()
 for (fn in seq_along(files_full_sub)) {
   print(fn)
-  loaded_objects <- load(files_full_sub[fn])
-  
-  fnElem<-unlist(lapply(  unlist(strsplit(basename(files_full_sub[fn]), split="\\.")), function(x){strsplit(x, "_")}))
-  
-  # alternatve code for fnElem 
-  # m <- regmatches(basename(files_full_sub[fn]),
-  #             regexpr("^(?P<term>[^.]+)\\.(?P<scen>[^_]+)_(?P<level>[^_]+)_(?P<rep>\\d+)\\.RData$",
-  #                     basename(files_full_sub[fn]), perl = TRUE))
+  # The sample and its names (no coordinates or export table: the scrape reads
+  # model outputs and only needs the sample's species, cells and record counts).
+  sample_info <- tryCatch(load_sim_sample(files_full_sub[fn]), error = function(e) {
+    message("Could not load ", basename(files_full_sub[fn]), ": ", conditionMessage(e))
+    NULL
+  })
+  df <- if (is.null(sample_info)) NULL else sample_info$df
   
   # The test name always sits immediately before "sample" in fnElem,
   # regardless of how many run/replicate tokens precede it.
-  test_name_fromFile   <- fnElem[which(fnElem == "sample") - 1]
+  # (Taken from the file base, not from fnElem == "sample": the endemism truth
+  # called "sample" puts extra "sample" tokens in the name, which made this a
+  # vector of three and broke the folder names below.)
+  test_name_fromFile   <- sample_file_test_name(files_full_sub[fn])
   search_term_fromFile <- test_name_fromFile
   
   # If df failed to load (NULL), build an all-NA row for every set and move on
@@ -1215,39 +1560,13 @@ for (fn in seq_along(files_full_sub)) {
   # unique(df$scenario )
   # head(df)
   # 
-  occurrenceStatusVector<-rep("PRESENT",length(df$scientificName))
-  df[["occurrenceStatus"]]<-occurrenceStatusVector
-  
-  # 1. Transform JUST the geometry column (sf knows how to handle an sfc column directly)
-  geom_wgs84 <- st_transform(df$geometry, 4326)
-  
-  # 2. Turn off s2 temporarily for lightning-fast flat math
-  sf_use_s2(FALSE)
-  centroids <- st_coordinates(st_centroid(geom_wgs84))
-  sf_use_s2(TRUE) # turn it back on
-  
-  # 3. Use data.table syntax (:=) to add the columns instantly in-place
-  df[, `:=`(
-    decimalLongitude = centroids[, "X"],
-    decimalLatitude  = centroids[, "Y"]
-  )]
-  
-  # 4. Subset for DarwinCore Export
-  # We drop 'geometry' because CSVs cannot store spatial polygons
-  final_export <- sim_export_table(df)  # one row per record when the sample has n_records
   
   for (set in seq_len(nrow(settingCombinations))) {
     list_idx <- list_idx + 1
   
   # 1. Build the folder name and target directory path
   # Same naming as the run loop, including the per-sample-file token
-  folder_name <- paste0("sim_", unique(df$scenario), "_", test_name_fromFile, "_",
-                        sample_file_token(files_full_sub[fn]), "_", toString(set))
-  target_dir  <- file.path(animal.dir, folder_name)
-  
-  # 2. Build the full file path where the CSV will live
-  file_name   <- paste0(folder_name, "_Data.csv")
-  full_path   <- file.path(target_dir, file_name)
+  folder_name <- paste0(sample_info$base_folder, "_", toString(set))
   
   
     # Try single-suffix first, then double-suffix (from customOutputFolderSuffix)
@@ -1271,8 +1590,10 @@ for (fn in seq_along(files_full_sub)) {
       # Find the file using correct Regex
       summaryInfoFile<-list.files(
       path = data.dir, 
+      # timestamp via sample_file_stamp(): splitting the name on "sample_" returned
+      # an empty stamp for Endemism.sample_sample_variEndemSampling...
       pattern = paste0("^", search_term, "\\.summary_", 
-                       strsplit(strsplit( basename(files_full_sub[fn]), split ="sample_" )[[1]][2], split =".RData" )
+                       sample_file_stamp(files_full_sub[fn])
                        ,"\\.csv$"), 
       full.names = TRUE
       )
@@ -1313,26 +1634,32 @@ for (fn in seq_along(files_full_sub)) {
       datasetType<-unlist(strsplit(scenarioFromOut, "\\."))[1]
       }
       
-        #create blank truth row
-      truthfileEx  <- "./5-SensitivityTesting/output/trueDatasets/endemismSamples.summary_20260625_082631.csv"
-      truthInfo  <- read.csv(truthfileEx)
+        #create blank truth row (template: columns of the newest endemism truth
+        #summary; the file name is no longer hard-coded, see truth_set_stamp())
+      truthInfo  <- read_truth_summary("Endemism")$truthInfo
         truth_row  <- truthInfo[1, , drop = FALSE]
         truth_row[] <- NA
       
+      # The endemism / richness truth summary is the one of the truth set THIS
+      # sample was drawn from (newest set written before the sample).
+      sample_stamp <- sample_file_stamp(files_full_sub[fn])
+      
       switch(datasetType,
-             "Endemism" = {
-               truthfile  <- "./5-SensitivityTesting/output/trueDatasets/endemismSamples.summary_20260625_082631.csv"
-               truthInfo  <- read.csv(truthfile)
-               truth_row  <- lookup_truth_row(truthInfo, datasetlevel)
-               trueSpeciesRichness <- true_richness_for_scenario(truth_row, datasetType, datasetlevel)
-               
-             },
-             
+             "Endemism" = ,
              "Richness" = {
-               truthfile  <- "./5-SensitivityTesting/output/trueDatasets/richnessSamples.summary_20260625_075324.csv"
-               truthInfo  <- read.csv(truthfile)
-               truth_row  <- lookup_truth_row(truthInfo, datasetlevel)
-               trueSpeciesRichness <- true_richness_for_scenario(truth_row, datasetType, datasetlevel)
+               truth_set <- read_truth_summary(datasetType, sample_stamp, verbose = TRUE)
+               truthfile <- truth_set$truthfile
+               if (is.null(truth_set$truthInfo)) {
+                 # No truth set for this sample: leave the truth row blank rather
+                 # than score the sample against a truth it was not drawn from.
+                 trueSpeciesRichness <- NA
+               } else {
+                 truthInfo <- truth_set$truthInfo
+                 truth_row <- lookup_truth_row(truthInfo, datasetlevel)
+                 trueSpeciesRichness <- true_richness_for_scenario(
+                   truth_row, datasetType, datasetlevel,
+                   truth_stamp = truth_set$truth_stamp)
+               }
              },
              
              "trueFull" = {
@@ -1394,17 +1721,21 @@ for (fn in seq_along(files_full_sub)) {
   # Reconstruct that folder identity exactly as the sweep did, pull the model
   # results, and tag each row with the completeness floor plus the number of grid
   # cells before and after filtering.
-  comp_base_folder <- paste0("sim_", unique(df$scenario), "_",
-                             if (length(fnElem) == 7) fnElem[3] else fnElem[4],
-                             "_", sample_file_token(files_full_sub[fn]), "_comp")
+  comp_base_folder <- paste0(sample_info$base_folder, "_comp")
 
   # Per-cell completeness for this dataset; the full cell count is the
   # pre-filter total, and each floor determines how many cells survive.
   # Same function and source as the sweep, so the folder tags and the number of
   # cells retained are reconstructed exactly.
-  sc_cells_scrape <- sweep_cell_completeness(df, true_richness, verbose = FALSE)
-  sweep_source_used <- attr(sc_cells_scrape, "completeness_source")
-  n_cells_before  <- nrow(sc_cells_scrape)
+  # The completeness source decides the folder tags and is known from the sample
+  # alone; the per-cell completeness itself is computed only if a sweep run
+  # exists for this dataset (most datasets, e.g. fewCellBlocks, are not swept).
+  sweep_source_used <- if (identical(sweep_completeness_source, "chao1") && !"n_records" %in% names(df)) {
+    "true"
+  } else {
+    sweep_completeness_source
+  }
+  sc_cells_scrape <- NULL
 
   for (floor_c in completeness_floors) {
     # Same floor -> tag mapping as the sweep (0.7 -> "c07")
@@ -1416,6 +1747,14 @@ for (fn in seq_along(files_full_sub)) {
 
     # This dataset/floor combination may not have been run; skip quietly
     if (!dir.exists(comp_outdir)) next
+
+    if (is.null(sc_cells_scrape)) {
+      sc_cells_scrape <- sweep_cell_completeness(
+        df, true_richness_for_sample(unique(df$scenario), files_full_sub[fn], verbose = FALSE),
+        verbose = FALSE)
+      stopifnot(identical(attr(sc_cells_scrape, "completeness_source"), sweep_source_used))
+      n_cells_before <- nrow(sc_cells_scrape)
+    }
 
     # Cells this floor retains under the current settings (same rule as the
     # sweep), and a check that the run was made from exactly those cells
@@ -1722,7 +2061,8 @@ p2 <- ggplot(plot_data2, aes(x = scenario_label, y = value, fill = metric)) +
   )
 
 # ── PDF output ────────────────────────────────────────────────────────────────
-pdf_dir  <- "C:/Users/dominice/OneDrive - University of Illinois - Urbana/Projects/Peruvian Blattodea/Cockroaches in a coal mine/AmAni/5-SensitivityTesting/results"
+pdf_dir  <- "./5-SensitivityTesting/results"
+if (!dir.exists(pdf_dir)) dir.create(pdf_dir, recursive = TRUE)
 pdf_path <- file.path(pdf_dir, paste0("p_sensitivity_plots_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".pdf"))
 
 pdf(pdf_path, width = 20, height = 8)

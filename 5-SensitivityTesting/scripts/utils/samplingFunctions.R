@@ -150,25 +150,131 @@ empirical_record_counts <- function(occ_samples, site_col = "grid_id",
 
 #' Give every species x cell of a truth dataset a latent relative abundance
 #'
-#' Abundances are drawn with replacement from `record_counts` (the empirical
-#' records-per-species-per-cell distribution), independently for every row.
+#' All abundances come from `record_counts` (the empirical records-per-species-
+#' per-cell distribution), so the overall abundance distribution of the truth is
+#' the empirical one under either structure. The structures differ in how the
+#' abundances are arranged among species:
+#' \describe{
+#'   \item{"species" (default)}{Abundance has a species component and a cell
+#'     component. Every species gets
+#'     \itemize{
+#'       \item a commonness score, species_score ~ N(0, 1), drawn independently
+#'         of its range size, so narrow-ranged species can be rare or common
+#'         (as can wide-ranged ones);
+#'       \item a consistency, species_consistency ~ Beta(consistency_shape), the
+#'         share of its abundance variation that is fixed at species level.
+#'         Near 1: the species is about equally rare (or common) in every cell
+#'         it occupies. Near 0: its abundance varies freely from cell to cell.
+#'     }
+#'     Each species x cell row then gets
+#'       row_score = sqrt(consistency) * species_score +
+#'                   sqrt(1 - consistency) * N(0, 1),
+#'     which is N(0, 1) whatever the consistency, and its abundance is the
+#'     empirical quantile of `record_counts` at pnorm(row_score). A consistently
+#'     rare species is therefore likely to be missed in EVERY cell it occupies,
+#'     which the "independent" structure never produces.}
+#'   \item{"independent"}{The previous behaviour: every row is an independent
+#'     draw (with replacement) from `record_counts`; no species is consistently
+#'     rare or common.}
+#' }
+#' The default consistency_shape = c(1, 1) (uniform on 0-1) is an assumption,
+#' not an estimate: it gives equal numbers of consistent, intermediate and
+#' variable species.
 #'
 #' @param true_occ_data Truth occurrences, one row per species x cell.
 #' @param record_counts Integer vector from empirical_record_counts().
 #' @param abundance_col Name of the column to add. Default "rel_abund".
 #' @param seed NULL or an integer (see set_sampling_seed()).
 #' @param verbose Logical. Default TRUE.
-#' @return `true_occ_data` with the abundance column added.
+#' @param abundance_structure "species" (default) or "independent"; see above.
+#' @param consistency_shape Two positive numbers: shape1 and shape2 of the Beta
+#'   distribution of the species consistency. Default c(1, 1). Used only by
+#'   abundance_structure = "species".
+#' @param species_col Name of the species column. Default "species".
+#' @return `true_occ_data` with the abundance column added. Attributes:
+#'   "abundance_params" (list of the inputs: structure, consistency_shape, seed,
+#'   abundance_col) and, for "species", "abundance_species" (data.table, one row
+#'   per species: species, range_size, species_score, species_consistency,
+#'   mean_abund, sd_abund) for checking the structure that was generated.
 assign_latent_abundance <- function(true_occ_data, record_counts,
                                     abundance_col = "rel_abund", seed = NULL,
-                                    verbose = TRUE) {
+                                    verbose = TRUE,
+                                    abundance_structure = c("species", "independent"),
+                                    consistency_shape = c(1, 1),
+                                    species_col = "species") {
+  abundance_structure <- match.arg(abundance_structure)
   set_sampling_seed(seed, "assign_latent_abundance", verbose)
   stopifnot(length(record_counts) > 0, all(record_counts >= 1))
-  true_occ_data[[abundance_col]] <- sample(record_counts, size = nrow(true_occ_data),
-                                           replace = TRUE)
+  n_rows <- nrow(true_occ_data)
+  abundance_species <- NULL
+
+  if (abundance_structure == "independent") {
+    rel_abund <- sample(record_counts, size = n_rows, replace = TRUE)
+  } else {
+    stopifnot(length(consistency_shape) == 2, all(consistency_shape > 0),
+              species_col %in% names(true_occ_data))
+
+    # --- 1. Species index and range size (rows per species = occupied cells) ---
+    species_names  <- as.character(true_occ_data[[species_col]])
+    species_levels <- unique(species_names)
+    species_idx    <- match(species_names, species_levels)
+    n_species      <- length(species_levels)
+    range_size     <- tabulate(species_idx, nbins = n_species)
+
+    # --- 2. Species-level draws: commonness and consistency --------------------
+    # Both are independent of range size, so every combination of range size,
+    # commonness and consistency occurs.
+    species_score       <- stats::rnorm(n_species)
+    species_consistency <- stats::rbeta(n_species, consistency_shape[1], consistency_shape[2])
+
+    # --- 3. Row-level score: species part + cell part, N(0, 1) overall ---------
+    row_score <- sqrt(species_consistency[species_idx]) * species_score[species_idx] +
+      sqrt(1 - species_consistency[species_idx]) * stats::rnorm(n_rows)
+
+    # --- 4. Map scores onto the empirical abundance distribution ---------------
+    # Inverse empirical CDF: a score at percentile p gets the p-quantile of
+    # record_counts, so the abundances keep the empirical distribution.
+    sorted_counts <- sort(record_counts)
+    count_rank    <- ceiling(stats::pnorm(row_score) * length(sorted_counts))
+    count_rank    <- pmin(pmax(count_rank, 1), length(sorted_counts))
+    rel_abund     <- sorted_counts[count_rank]
+
+    # --- 5. Species-level table of what was generated --------------------------
+    mean_abund <- as.numeric(rowsum(as.numeric(rel_abund), species_idx, reorder = TRUE)) / range_size
+    mean_sq    <- as.numeric(rowsum(as.numeric(rel_abund)^2, species_idx, reorder = TRUE)) / range_size
+    # Sample SD across the cells of a species (NA for single-cell species)
+    sd_abund   <- ifelse(range_size > 1,
+                         sqrt(pmax(mean_sq - mean_abund^2, 0) * range_size / pmax(range_size - 1, 1)),
+                         NA_real_)
+    abundance_species <- data.table::data.table(
+      species = species_levels, range_size = range_size,
+      species_score = species_score, species_consistency = species_consistency,
+      mean_abund = mean_abund, sd_abund = sd_abund
+    )
+  }
+
+  true_occ_data[[abundance_col]] <- rel_abund
+  attr(true_occ_data, "abundance_params") <- list(
+    abundance_structure = abundance_structure,
+    consistency_shape   = if (abundance_structure == "species") consistency_shape else NULL,
+    seed                = if (is.null(seed)) NA_integer_ else seed,
+    abundance_col       = abundance_col
+  )
+  attr(true_occ_data, "abundance_species") <- abundance_species
+
   if (verbose) {
     message("assign_latent_abundance: '", abundance_col, "' added to ",
-            nrow(true_occ_data), " species x cell rows")
+            n_rows, " species x cell rows (structure: ", abundance_structure, "; ",
+            round(100 * mean(rel_abund == min(record_counts)), 1), "% of rows at the minimum abundance)")
+    if (abundance_structure == "species") {
+      is_narrow <- range_size <= stats::median(range_size)
+      message("  ", n_species, " species; consistency ~ Beta(", consistency_shape[1], ", ",
+              consistency_shape[2], "), median ", round(stats::median(species_consistency), 2))
+      message("  narrow-ranged species (range <= median of ", stats::median(range_size),
+              " cells): ", sum(is_narrow), "; of these ",
+              round(100 * mean(species_score[is_narrow] < -0.5), 1), "% rare (score < -0.5), ",
+              round(100 * mean(species_score[is_narrow] > 0.5), 1), "% common (score > 0.5)")
+    }
   }
   true_occ_data
 }

@@ -890,7 +890,9 @@ lodo_summary <- function(predictions, apparent_rmse = NULL, signed_error = TRUE,
   if (anyNA(df_analysis[[design_col]])) stop("Design column '", design_col, "' has missing values.")
   # Cross-check against the sample file names (design name + timestamp): a design
   # ID covering several file-name stems may be merging different designs.
-  file_stem <- sub("\\.sample.*$", "", df_analysis$input_file)
+  # Anchored on the timestamp: "\\.sample.*$" would cut
+  # "Endemism.sample_sample_variEndemSampling.sample_<stamp>.RData" at the first ".sample"
+  file_stem <- sub("\\.sample_[0-9]{8}_[0-9]{6}\\.RData$", "", df_analysis$input_file)
   stems_per_design <- tapply(file_stem, as.character(df_analysis[[design_col]]),
                              function(x) length(unique(x)))
   if (any(stems_per_design > 1)) {

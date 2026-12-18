@@ -1,10 +1,3 @@
-# TODO (check later): MINIMUM DEFORESTATION PATCH AREA. The code uses min_area_m2 = 5e6 (= 5 km^2) in
-#   3-ExtPredictor/scripts/utils/calcPatchStat.sub.R, 01_prep_deforestation.R and 02_run_deterministic.R, but
-#   the code comments used to say "5e6 is 50 km^2" (now corrected to 5 km^2), the manuscript Methods said 50 km^2
-#   (now 5 km^2 in V4/V5), 3-ExtPredictor/AGENTS.md still says "50 km^2 threshold" in two places, and the plot title
-#   in 3-ExtPredictor/scripts/03_assess_patches.R:558 says ">50 km²". Windows 1-2430 were run on a separate Ubuntu
-#   machine with an earlier code version. Smallest patch in the CSVs is ~4.98 km^2, consistent with 5 km^2, but
-#   confirm which threshold was intended and used for those windows (re-extract if 50 km^2 was intended).
 #run_animal_model notes based on simulation results
 # run_animal_model(folder_name,
 #                  data_file = sub("^.*?data/", "data/", full_path),
@@ -41,9 +34,9 @@
 
 ### 
 ###Things to do later:
-### 1. New simulations for linear model
+### 1. New simulations for linear model...In progress
 ### 2. Reconcile probable overestimation of gamma in empirical data and consistent underestimation of gamma in simulation
-### 3. Differentiate Chao2 completeness from Chao1 completeness in simulations (add abundances?)
+### 3. Differentiate Chao2 completeness from Chao1 completeness in simulations (add abundances?)...in progress
 ### 4. Incorporate new Peru Blattodea data
 ### 5. Use iChao1 instead of Chao1?
 ### 6. Consider options to speed up large range simulation (i.e., parallelizing the small species ranges individually first, and then breaking up inndividual large ranges across multple cores )....i noticed that moths parallelizes but flies didn't...so maybe this can be addressed
@@ -847,6 +840,33 @@ run_animal_model("finches", clean = FALSE, redo = FALSE,
                  fit_params = c("amplitude", "meanlog","sdlog" ),
                  data_file = "data/finches/0011407-250402121839773_cleaned_taxaFixed.csv")
 print("=== Completed run_animal_model: finches ===")
+
+
+# --- All birds from range maps (BirdLife/HBW BOTW 2026.2) --- VALIDATION BENCHMARK
+# Stand-in occurrences: one record per species per grid cell, placed at the cell
+# centre (2-ModellingAnimals/data/allBirds_fromRanges/makeBirdRangeCSV.R, built from
+# birdRangesToGrid.R output). Range maps are near-complete, so this run tests how
+# well the model recovers a "known" bird fauna (~2,400 spp in the Amazon).
+# Cleaning and cell filtering are OFF: every record is a single occurrence, so the
+# completeness filters (Chao1/ACE, min_occurrences, outlier cutoff) are meaningless.
+# min_occurrences = 0 disables cell filtering entirely.
+# useSamplingExtension = FALSE: the extension corrects for incomplete sampling
+# using per-cell completeness, which is undefined for one-record-per-cell data.
+check_status("birds_ranges")
+run_animal_model("birds_ranges", clean = FALSE, redo = FALSE,
+                 min_occurrences = 0,
+                 disable_outlier_filter = TRUE,
+                 fill_plants = TRUE,
+                 fill_animals = FALSE,
+                 useSamplingExtension = FALSE,
+                 gammaErrorType = "narrow",
+                 fix_taxon_names = FALSE,
+                 simulateNCores = coresNow,
+                 simulateParallel = TRUE,
+                 simulate_ranges = "SkipUpper",
+                 fit_params = c("amplitude", "meanlog","sdlog" ),
+                 data_file = "data/allBirds_fromRanges/birdRange_standin_points.csv")
+print("=== Completed run_animal_model: birds_ranges ===")
 
 
 
