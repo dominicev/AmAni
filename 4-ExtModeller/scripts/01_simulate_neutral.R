@@ -345,9 +345,9 @@ totalDeforestedArea<-lognormal_under$total_area_km2
 
 total_deforested_km2 <- 454509.4
 
-# totalDeforestedArea (from lognormal model fit) only counts patches >= 50 km2,
+# totalDeforestedArea (from lognormal model fit) only counts patches >= 5 km2,
 # so it represents a subset of total_deforested_km2. The gap is mostly small
-# patches below the 50 km2 extraction threshold, plus minor truncation of
+# patches below the 5 km2 extraction threshold, plus minor truncation of
 # large patches at window edges.
 
 patchModel

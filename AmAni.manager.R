@@ -108,7 +108,7 @@ set_stage_wd <- function(stage_dir) {
 }
 
 restore_wd <- function() {
-  for (v in c(".amani_wd", ".amani_output_dir", ".amani_animal_model_dir", ".amani_data_file",".amani_estimateBounds", ".amani_gammaErrorType", ".amani_redo", ".amani_min_occurrences", ".amani_min_completeness", ".amani_min_richness", ".amani_max_richness", ".amani_disable_outlier_filter", ".amani_filter_plant_completeness", ".amani_filter_summary", ".amani_fit_params", ".amani_alphaRichnessMethod", ".amani_animalFilterType", ".amani_delta_meanlog", ".amani_ratio_sdlog", ".amani_plant_mdd_meanlog", ".amani_fill_plants")) {
+  for (v in c(".amani_countOnly", ".amani_wd", ".amani_output_dir", ".amani_animal_model_dir", ".amani_data_file",".amani_estimateBounds", ".amani_gammaErrorType", ".amani_redo", ".amani_min_occurrences", ".amani_min_completeness", ".amani_min_richness", ".amani_max_richness", ".amani_disable_outlier_filter", ".amani_filter_plant_completeness", ".amani_filter_summary", ".amani_fit_params", ".amani_alphaRichnessMethod", ".amani_animalFilterType", ".amani_delta_meanlog", ".amani_ratio_sdlog", ".amani_plant_mdd_meanlog", ".amani_fill_plants", ".amani_plant_side")) {
     if (exists(v, envir = .GlobalEnv)) rm(list = v, envir = .GlobalEnv)
   }
   setwd(project_root)
@@ -173,6 +173,7 @@ extract_gamma_file <- function(directory, verbose = TRUE) {
       ratio_sdlog = NA,
       ratio_sdlog_status = NA,
       best_estimate = NA,
+      surrogate_floored = NA,
       upper_bound = NA,
       lower_bound = NA,
       stringsAsFactors = FALSE
@@ -254,10 +255,25 @@ extract_gamma_file <- function(directory, verbose = TRUE) {
     best_value    <- extract_species("^Best estimate from plant surrogate model:", lines)
     report_format <- "new"
   }
+  # The value returned is ALWAYS the unfloored surrogate estimate:
+  #   1. reports from 2026-12-17 on carry "Surrogate estimate before
+  #      observed-richness floor:" in every run, and that line is used;
+  #   2. earlier new-format reports carry "Unfloored surrogate estimate:" only
+  #      when the floor triggered (otherwise the best estimate was never floored);
+  #   3. a report whose floor triggered but that has neither line returns NA,
+  #      never the floored figure (a floored value is a minimum, not an estimate).
+  prefloor_value    <- extract_species("^Surrogate estimate before observed-richness floor:", lines)
   surrogate_floored <- any(grepl("^Richness floor triggered \\(surrogate\\):\\s*YES", lines))
-  if (surrogate_floored) {
+  if (!is.na(prefloor_value)) {
+    best_value <- prefloor_value
+  } else if (surrogate_floored) {
     unfloored_value <- extract_species("^Unfloored surrogate estimate:", lines)
-    if (!is.na(unfloored_value)) best_value <- unfloored_value
+    if (is.na(unfloored_value)) {
+      warning("extract_gamma_file: the richness floor was triggered in ", target_file,
+              " but the report has no unfloored surrogate estimate; returning NA ",
+              "instead of the floored value.", call. = FALSE)
+    }
+    best_value <- unfloored_value
   }
   if (is.na(best_value)) {
     warning("extract_gamma_file: no surrogate best estimate found in ", target_file,
@@ -286,6 +302,8 @@ extract_gamma_file <- function(directory, verbose = TRUE) {
     ratio_sdlog = ratio_sdlog,
     ratio_sdlog_status = ratio_sdlog_status,
     best_estimate = best_value,
+    # Was the observed-richness floor triggered in this run? (NA: old report format)
+    surrogate_floored = if (report_format == "old") NA else surrogate_floored,
     upper_bound = upper_value,
     lower_bound = lower_value,
     stringsAsFactors = FALSE
@@ -294,7 +312,7 @@ extract_gamma_file <- function(directory, verbose = TRUE) {
   if (verbose) {
     message("Extracted: surrogate best estimate = ", best_value, " species (",
             report_format, " report format",
-            if (surrogate_floored) "; unfloored value, richness floor was triggered" else "",
+            if (surrogate_floored) "; richness floor was triggered, unfloored value returned" else "",
             ")")
   }}
   
@@ -619,6 +637,7 @@ check_status <- function(organism = NULL) {
 #   fill_plants          - logical; use interpolated (TRUE) or empirical (FALSE) plant occurrences.
 #   fill_animals         - logical; buffer/interpolate animal occurrences (TRUE) or use empirical only (FALSE; recommended). 
 #   useSamplingExtension - logical; whether to apply a the linear model extension based on sampling parameters (Default = TRUE;recommended)
+#   countOnly - logical (Default = FALSE). TRUE = fast mode for the simulation study: compute the gamma richness and write the gamma report and dataset summary only. Skips the species-range simulation (the species count is taken from the scaled range-size distribution), the simulated-occurrence export, all plots/maps and the plant-animal correlation reports. Do NOT use for real organisms: the extinction model needs the simulated occurrences.
 #   simulate_ranges      - TRUE, "BestOnly", or "SkipUpper"; controls how many animal geographic range simulations are run. Set to "BestOnly" if you don't want to simulate three different sets of animal ranges or "SkipUpper" which just makes a best simulation and a conservative simulation (low estimate). TRUE (default) simulates ranges for the best estimate and the two 95% confidence estimates.
 #   clean                - logical; run 00_cleanGBIF.R before modelling (.csv/.zip only) to clean GBIF data that is potentially messy
 #   force_clean          - logical; re-run cleaning even if a cleaned file already exists.
@@ -667,6 +686,7 @@ run_animal_model <- function(organism,
                              fill_animals = FALSE,
                              alphaRichnessMethod = "empirical",
                              useSamplingExtension = TRUE,
+                             countOnly = FALSE,
                              simulate_ranges = TRUE, 
                              clean = FALSE,
                              force_clean = FALSE,
@@ -1013,18 +1033,39 @@ run_animal_model <- function(organism,
   .amani_fillAnimals<<-fill_animals
   .amani_simulateRanges<<-simulate_ranges
   .amani_useSamplingExtension<<-useSamplingExtension
+  .amani_countOnly <<- isTRUE(countOnly)
+  if (isTRUE(countOnly)) {
+    message("countOnly = TRUE: the gamma richness report and dataset summary are written, but ",
+            "species ranges are not simulated and no simulated occurrences, plots or ",
+            "correlation reports are produced. run_extinction_model() cannot use this output.")
+  }
   
   # Expose fill_plants so the sourced scripts can key the plant-richness cache
   # by plant-data type (filled vs unfilled).
   .amani_fill_plants<<-fill_plants
   #choose the plant occurrence data
   dataDir <- file.path(stage_dirs$filter, "output")
+  # Count-only runs (the simulation study) take the plant-side inputs that do not
+  # depend on the animal data from a cache keyed by fill_plants, instead of
+  # reading the full plant table and recomputing them in every run (see
+  # scripts/utils/plantSideCache.R). Only the code path the cache was written for
+  # uses it: the GBIF entry script with skipRawEndemism = TRUE. Full runs are
+  # unchanged and still read the plant table below.
+  use_plant_side_cache <- isTRUE(countOnly) && isTRUE(skipRawEndemism) &&
+    identical(script, "scripts/01_GBIFAnalysis.R")
+  if (exists(".amani_plant_side", envir = .GlobalEnv)) rm(".amani_plant_side", envir = .GlobalEnv)
+  if (use_plant_side_cache) {
+    source(file.path(stage_dirs$animals, "scripts", "utils", "plantSideCache.R"))
+    .amani_plant_side <<- get_plant_side_cache(fill_plants, dataDir)
+    # No full plant table in this mode; a leftover from an earlier run must not be used
+    if (exists("occ_sf", envir = .GlobalEnv)) rm("occ_sf", envir = .GlobalEnv)
+  }
   if (fill_plants){
-    occ_sf<<-readRDS(paste0(dataDir,"/species_c4_filt_interpolated.rds"))
+    if (!use_plant_side_cache) occ_sf<<-readRDS(paste0(dataDir,"/species_c4_filt_interpolated.rds"))
     endemismData<<-readRDS(paste0(dataDir,"/INTERP_allEndemism_FullyFiltered.rds"))
     
     }else{
-    occ_sf<<-readRDS(paste0(dataDir,"/species_counts4_filtered.rds"))
+    if (!use_plant_side_cache) occ_sf<<-readRDS(paste0(dataDir,"/species_counts4_filtered.rds"))
     endemismData<<-readRDS(paste0(dataDir,"/FINAL_allEndemism_FullyFiltered.rds"))
     
   }

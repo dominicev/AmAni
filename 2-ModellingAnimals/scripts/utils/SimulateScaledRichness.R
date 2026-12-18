@@ -1051,6 +1051,24 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
   # it after the best-estimate run, before any bound re-runs overwrite it).
   .amani_richness_floor <<- richness_floor_info
 
+  # ── Count-only mode ────────────────────────────────────────────────────────
+  # run_animal_model(countOnly = TRUE): the species count is the total of the
+  # scaled range-size distribution (after the observed-richness floor and, if
+  # active, the sampling-extension correction). No species ranges are simulated,
+  # so nothing below this point runs and simulated_occurrence_dt is not created.
+  if (isTRUE(get0(".amani_countOnly", envir = .GlobalEnv, ifnotfound = FALSE))) {
+    central_gamma <- sum(scaled_plant_distribution$n_scaled)
+    message("  Count-only mode: gamma = ", central_gamma, " (no range simulation)")
+    if (!is.null(sampling_model_bounds)) {
+      return(c(
+        gamma     = central_gamma,
+        gamma_lwr = round(central_gamma * (sampling_model_bounds$fullGamma_lwr / sampling_model_bounds$fullGamma)),
+        gamma_upr = round(central_gamma * (sampling_model_bounds$fullGamma_upr / sampling_model_bounds$fullGamma))
+      ))
+    }
+    return(central_gamma)
+  }
+
   # Run simulation
   #options(error = NULL)
   

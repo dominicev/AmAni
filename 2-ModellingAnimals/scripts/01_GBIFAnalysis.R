@@ -30,7 +30,10 @@ dataDir <- paste0(dirname(getwd()), "/1-FilteringPlantData/output")
 # Do NOT rebuild via st_make_grid() — different bounding box produces
 # different grid_ids that break downstream joins with species_counts.
 grid_size_m <- 22360
-grid_sf <- occ_sf |>
+# Count-only runs: the same grid comes from the plant-side cache (built with this
+# exact call; see scripts/utils/plantSideCache.R) and occ_sf is not loaded.
+plant_side <- get0(".amani_plant_side", envir = .GlobalEnv, ifnotfound = NULL)
+grid_sf <- if (!is.null(plant_side)) plant_side$grid_sf else occ_sf |>
   dplyr::group_by(grid_id) |>
   dplyr::slice(1) |>
   dplyr::ungroup() |>

@@ -25,6 +25,10 @@
 #   results/p_model_coefficients.csv     — coefficient table (original + scaled units)
 #   results/p_model_scale_params.csv     — centering/scaling parameters per predictor
 #   results/p_df_analysis_predictions.csv — training data + model predictions + residuals
+#   results/p_model_lodo_cv_summary.csv   — leave-one-design-out CV: error per model (Section 3e)
+#   results/p_model_lodo_cv_predictions.csv — held-out predictions, one row per dataset x model
+#   results/p_model_lodo_cv_terms.csv     — how often stepAIC kept each predictor across folds
+#   results/p_model_lodo_cv_response_comparison.csv — signed error vs log ratio as response (Section 3f)
 #   results/p_model_plots/               — diagnostic and visualisation plots
 #
 # FLOW
@@ -173,7 +177,7 @@
   # Populated only in the completeness-floor experiment (~80% NA when pooled);
   # keeping them would collapse the complete-case sample. Revisit in a
   # floor-specific model if needed.
-  floor_only <- c("completeness_floor", "n_cells_filtered",
+  floor_only <- c("completeness_floor", "n_cells_filtered", "completeness_floor_min_records",
                   "n_grid_cells_before", "n_grid_cells_after", "min_completeness")
 
   # Metadata, identifiers, DVs/DV-derived, constants, and categoricals reserved
@@ -678,6 +682,362 @@
     cbind(fill_plants = fp, coef_table_list[[fp]])
   }))
   rownames(coef_table) <- NULL
+}
+
+
+# =============================================================================
+# SECTION 3e: LEAVE-ONE-DESIGN-OUT CROSS-VALIDATION ----
+#
+# The sample datasets are replicate draws of a limited number of sampling
+# DESIGNS (one recipe: number of cells, completeness profile, evenness,
+# clustering). Replicates of a design share part of the surrogate's error, so
+#   (i)  they are not independent rows (standard errors, p-values and the lm
+#        prediction intervals above are too optimistic), and
+#   (ii) a model scored on a replicate of a design it was trained on is scored
+#        on the easy case. A real organism is a design the model has never seen.
+# Here each design is held out in turn, with ALL of its replicates. The WHOLE
+# fitting procedure of Sections 2b-3b is repeated on the remaining designs
+# (centring/scaling, the null / three-variable / full models, backward stepAIC
+# and the comp_median override) and the held-out rows are predicted.
+# This section only REPORTS predictive performance on unseen designs; it does not
+# change model_final. With one row per design it reduces to leave-one-out.
+
+#' Fit the candidate extension models on one training set
+#'
+#' Same steps as Sections 2b, 3a and 3b: predictors are centred and scaled on the
+#' training rows, then the null (M0), three-variable (M3) and full (MF) models
+#' are fitted, and MS is the backward stepAIC selection from MF with `keep_iv`
+#' added back if it was dropped. Models are built with do.call() so that the
+#' training data travel inside the model call (stepAIC() and update() re-evaluate
+#' that call, which fails inside a function when the data are a local variable).
+#'
+#' @param train data.frame of training rows (raw, unscaled predictors).
+#' @param dv Character. Response column.
+#' @param ivs Character vector. Predictors offered to the full model.
+#' @param ivs_three Character vector. Predictors of the three-variable model.
+#' @param keep_iv Character. Predictor always kept in MS (NULL for none).
+#' @return list: models (M0_null, M3_threevar, MF_full, MS_step), scale_params
+#'   (iv, mean, sd of the training rows) and dropped_ivs (predictors constant in
+#'   the training rows, or linearly dependent on the others there; left out).
+fit_extension_candidates <- function(train, dv, ivs, ivs_three, keep_iv = "comp_median") {
+  scale_params <- data.frame(
+    iv   = ivs,
+    mean = vapply(ivs, function(v) mean(train[[v]]), numeric(1)),
+    sd   = vapply(ivs, function(v) stats::sd(train[[v]]), numeric(1)),
+    stringsAsFactors = FALSE
+  )
+  # A predictor that is constant in the training rows cannot be scaled or fitted
+  dropped_ivs <- scale_params$iv[!is.finite(scale_params$sd) | scale_params$sd == 0]
+  ivs_fit     <- setdiff(ivs, dropped_ivs)
+  train_s     <- scale_with_params(train, scale_params)
+
+  fit_lm <- function(rhs_ivs) {
+    rhs <- if (length(rhs_ivs) == 0) "1" else paste0(rhs_ivs, "_s", collapse = " + ")
+    fit <- do.call("lm", list(formula = stats::as.formula(paste(dv, "~", rhs)), data = train_s))
+    # A predictor that is a linear combination of the others in these rows gets
+    # an NA coefficient. Leave it out and refit, so that held-out predictions
+    # come from a full-rank model (it is reported in dropped_ivs).
+    aliased <- sub("_s$", "", names(which(is.na(stats::coef(fit)))))
+    if (length(aliased) == 0) return(fit)
+    dropped_ivs <<- union(dropped_ivs, aliased)
+    fit_lm(setdiff(rhs_ivs, aliased))
+  }
+  M0_null     <- fit_lm(character(0))
+  M3_threevar <- fit_lm(intersect(ivs_three, ivs_fit))
+  MF_full     <- fit_lm(ivs_fit)
+  MS_step     <- MASS::stepAIC(MF_full, direction = "backward", trace = FALSE)
+  if (!is.null(keep_iv) && keep_iv %in% ivs_fit &&
+      !(paste0(keep_iv, "_s") %in% attr(stats::terms(MS_step), "term.labels"))) {
+    MS_step <- stats::update(MS_step, stats::as.formula(paste0(". ~ . + ", keep_iv, "_s")))
+  }
+  list(models = list(M0_null = M0_null, M3_threevar = M3_threevar,
+                     MF_full = MF_full, MS_step = MS_step),
+       scale_params = scale_params, dropped_ivs = dropped_ivs)
+}
+
+#' Centre and scale predictors with given parameters
+#'
+#' @param d data.frame with the raw predictor columns.
+#' @param scale_params data.frame with columns iv, mean, sd.
+#' @return d with a "<iv>_s" column added for every predictor in scale_params.
+scale_with_params <- function(d, scale_params) {
+  for (i in seq_len(nrow(scale_params))) {
+    v <- scale_params$iv[i]
+    d[[paste0(v, "_s")]] <- (d[[v]] - scale_params$mean[i]) / scale_params$sd[i]
+  }
+  d
+}
+
+#' Leave-one-design-out cross-validation of the extension-model procedure
+#'
+#' @param data data.frame of complete-case modelling rows (raw predictors).
+#' @param design_col Character. Column identifying the sampling design; all rows
+#'   of a design are held out together.
+#' @param dv,ivs,ivs_three,keep_iv Passed to fit_extension_candidates().
+#' @param id_col Character. Column identifying the row (sample dataset).
+#' @param level Level of the lm prediction interval whose coverage is checked.
+#' @param verbose Logical. Print progress.
+#' @return list: predictions (one row per held-out row x model: design, id,
+#'   model, observed, predicted, lwr, upr, n_train, n_train_designs) and terms
+#'   (the predictors stepAIC kept in each fold: design, term).
+lodo_cv <- function(data, design_col, dv, ivs, ivs_three, keep_iv = "comp_median",
+                    id_col = "input_file", level = 0.95, verbose = TRUE) {
+  designs <- unique(as.character(data[[design_col]]))
+  if (length(designs) < 3) stop("Leave-one-design-out needs at least 3 designs; found ", length(designs), ".")
+  predictions <- list()
+  terms_kept  <- list()
+  for (design in designs) {
+    held_out <- as.character(data[[design_col]]) == design
+    train    <- data[!held_out, , drop = FALSE]
+    test     <- data[held_out, , drop = FALSE]
+    # The full model needs more training rows than coefficients
+    if (nrow(train) < length(ivs) + 3) {
+      stop("Too few training rows (", nrow(train), ") when design '", design, "' is held out.")
+    }
+    fold   <- fit_extension_candidates(train, dv, ivs, ivs_three, keep_iv)
+    test_s <- scale_with_params(test, fold$scale_params)
+    for (model_name in names(fold$models)) {
+      pr <- stats::predict(fold$models[[model_name]], newdata = test_s,
+                           interval = "prediction", level = level)
+      predictions[[length(predictions) + 1]] <- data.frame(
+        design = design, id = as.character(test[[id_col]]), model = model_name,
+        observed = test[[dv]], predicted = pr[, "fit"], lwr = pr[, "lwr"], upr = pr[, "upr"],
+        n_train = nrow(train), n_train_designs = length(designs) - 1L,
+        stringsAsFactors = FALSE
+      )
+    }
+    kept <- sub("_s$", "", attr(stats::terms(fold$models$MS_step), "term.labels"))
+    terms_kept[[length(terms_kept) + 1]] <- data.frame(
+      design = design, term = if (length(kept)) kept else NA_character_, stringsAsFactors = FALSE
+    )
+    if (verbose && length(fold$dropped_ivs) > 0) {
+      message("  design '", design, "' held out: constant or collinear in the training rows, not fitted: ",
+              paste(fold$dropped_ivs, collapse = ", "))
+    }
+  }
+  if (verbose) message("  ", length(designs), " designs held out in turn (", nrow(data), " rows).")
+  list(predictions = do.call(rbind, predictions), terms = do.call(rbind, terms_kept))
+}
+
+#' Summarise leave-one-design-out predictions, one row per model
+#'
+#' @param predictions The predictions element of lodo_cv().
+#' @param apparent_rmse Named numeric vector: in-sample RMSE of each model fitted
+#'   on all rows (for comparison with the cross-validated RMSE).
+#' @param signed_error Logical. TRUE if the response is the signed proportional
+#'   error (estimate - true) / true, so the error of the CORRECTED estimate,
+#'   estimate / (1 + predicted error), can be computed. Also TRUE for the log
+#'   ratio (see response); FALSE switches the corrected-estimate columns off.
+#' @param response "signed": observed/predicted are the signed proportional
+#'   error e, corrected estimate = estimate / (1 + e). "log_ratio": they are
+#'   r = log(estimate / true), corrected estimate = estimate / exp(r).
+#' @return data.frame: model, n_rows, n_designs, rmse_apparent, rmse_cv, mae_cv,
+#'   mean_error_cv (predicted - observed), r2_cv (1 - SSE / SSE of the null
+#'   model, both cross-validated), pi_coverage (share of held-out rows inside the
+#'   lm prediction interval), median_abs_error_uncorrected (median |surrogate
+#'   proportional error|) and median_abs_error_corrected (median |proportional
+#'   error| of the estimate after correction with the held-out prediction),
+#'   rmse_log_corrected (RMSE of log(corrected estimate / true richness); the
+#'   two responses are comparable on this column) and n_uncorrectable (rows whose
+#'   correction is undefined; they are left out of the two corrected columns).
+lodo_summary <- function(predictions, apparent_rmse = NULL, signed_error = TRUE,
+                         response = c("signed", "log_ratio")) {
+  response <- match.arg(response)
+  sse_null <- sum((predictions$predicted - predictions$observed)[predictions$model == "M0_null"]^2)
+  out <- lapply(split(predictions, predictions$model), function(p) {
+    err <- p$predicted - p$observed
+    # Corrected estimate / truth = (1 + observed error) / (1 + predicted error)
+    # (signed response; not defined when 1 + predicted error <= 0). For the
+    # log-ratio response it is exp(observed - predicted), always defined.
+    log_corrected <- if (response == "log_ratio") {
+      p$observed - p$predicted
+    } else {
+      suppressWarnings(ifelse((1 + p$predicted) > 0,
+                              log((1 + p$observed) / (1 + p$predicted)), NA_real_))
+    }
+    corrected <- expm1(log_corrected)
+    # Surrogate's own (uncorrected) proportional error, on the signed scale
+    observed_signed <- if (response == "log_ratio") expm1(p$observed) else p$observed
+    data.frame(
+      model         = p$model[1],
+      n_rows        = nrow(p),
+      n_designs     = length(unique(p$design)),
+      rmse_apparent = if (is.null(apparent_rmse)) NA_real_ else unname(apparent_rmse[p$model[1]]),
+      rmse_cv       = sqrt(mean(err^2)),
+      mae_cv        = mean(abs(err)),
+      mean_error_cv = mean(err),
+      r2_cv         = 1 - sum(err^2) / sse_null,
+      pi_coverage   = mean(p$observed >= p$lwr & p$observed <= p$upr),
+      median_abs_error_uncorrected = if (signed_error) stats::median(abs(observed_signed)) else NA_real_,
+      median_abs_error_corrected   = if (signed_error) stats::median(abs(corrected), na.rm = TRUE) else NA_real_,
+      rmse_log_corrected = if (signed_error) sqrt(mean(log_corrected^2, na.rm = TRUE)) else NA_real_,
+      n_uncorrectable = if (signed_error) sum(is.na(corrected)) else NA_integer_,
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, out)
+  out <- out[match(c("M0_null", "M3_threevar", "MF_full", "MS_step"), out$model), ]
+  rownames(out) <- NULL
+  out
+}
+
+{
+  # Column identifying the sampling design. `scenario` (sample scenario + set,
+  # e.g. "n05a-fewCellBlocks", "blatt-roachLike2", "even_run1-variedSiteEvenness")
+  # is shared by every replicate of a design and differs between designs.
+  design_col <- "scenario"
+  if (!design_col %in% names(df_analysis)) stop("Design column '", design_col, "' is not in df_analysis.")
+  if (anyNA(df_analysis[[design_col]])) stop("Design column '", design_col, "' has missing values.")
+  # Cross-check against the sample file names (design name + timestamp): a design
+  # ID covering several file-name stems may be merging different designs.
+  file_stem <- sub("\\.sample.*$", "", df_analysis$input_file)
+  stems_per_design <- tapply(file_stem, as.character(df_analysis[[design_col]]),
+                             function(x) length(unique(x)))
+  if (any(stems_per_design > 1)) {
+    warning("Design ID(s) covering more than one sample file-name stem (check that '", design_col,
+            "' separates the designs): ",
+            paste(names(stems_per_design)[stems_per_design > 1], collapse = ", "), call. = FALSE)
+  }
+
+  lodo_predictions <- list()
+  lodo_summaries   <- list()
+  lodo_terms       <- list()
+
+  for (fp in fp_levels) {
+    dat <- df_ext[[fp]]                      # complete cases used for model_final
+    rows_per_design <- table(as.character(dat[[design_col]]))
+    message("\n===== Leave-one-design-out CV | fill_plants = ", fp, " =====")
+    message("  ", nrow(dat), " rows in ", length(rows_per_design), " designs (",
+            min(rows_per_design), "-", max(rows_per_design), " rows per design)",
+            if (all(rows_per_design == 1)) "; one row per design, so this is ordinary leave-one-out." else ".")
+
+    # The procedure on ALL rows must reproduce model_final (same steps as 3b)
+    full_fit <- fit_extension_candidates(dat, primary_dv, ext_ivs, c(IV1, IV2, IV3))
+    if (!isTRUE(all.equal(coef(full_fit$models$MS_step), coef(model_final[[fp]])))) {
+      warning("fit_extension_candidates() does not reproduce model_final for fill_plants = ", fp,
+              ": the cross-validation is not validating the procedure of Section 3b.", call. = FALSE)
+    }
+    apparent_rmse <- vapply(full_fit$models, function(m) sqrt(mean(stats::residuals(m)^2)), numeric(1))
+
+    cv <- lodo_cv(dat, design_col, primary_dv, ext_ivs, c(IV1, IV2, IV3))
+    lodo_predictions[[fp]] <- cbind(fill_plants = fp, cv$predictions)
+    lodo_summaries[[fp]]   <- cbind(fill_plants = fp,
+                                    lodo_summary(cv$predictions, apparent_rmse,
+                                                 signed_error = identical(primary_dv, "signed_prop_error")))
+    # How often each predictor survived stepAIC across the folds (selection stability)
+    term_freq <- as.data.frame(table(term = cv$terms$term), stringsAsFactors = FALSE)
+    names(term_freq)[2] <- "folds_selected"
+    term_freq$n_folds          <- length(rows_per_design)
+    term_freq$in_final_model   <- paste0(term_freq$term, "_s") %in% attr(terms(model_final[[fp]]), "term.labels")
+    lodo_terms[[fp]] <- cbind(fill_plants = fp, term_freq[order(-term_freq$folds_selected), ])
+
+    print(lodo_summaries[[fp]], digits = 3, row.names = FALSE)
+    message("  Predictors kept by stepAIC, number of folds out of ", length(rows_per_design), ":")
+    print(lodo_terms[[fp]][, c("term", "folds_selected", "in_final_model")], row.names = FALSE)
+  }
+
+  lodo_summary_table     <- do.call(rbind, lodo_summaries)
+  lodo_predictions_table <- do.call(rbind, lodo_predictions)
+  lodo_terms_table       <- do.call(rbind, lodo_terms)
+  rownames(lodo_summary_table) <- rownames(lodo_predictions_table) <- rownames(lodo_terms_table) <- NULL
+  write.csv(lodo_summary_table, file.path(results_folder, "p_model_lodo_cv_summary.csv"), row.names = FALSE)
+  write.csv(lodo_predictions_table, file.path(results_folder, "p_model_lodo_cv_predictions.csv"), row.names = FALSE)
+  write.csv(lodo_terms_table, file.path(results_folder, "p_model_lodo_cv_terms.csv"), row.names = FALSE)
+  message("Leave-one-design-out results written to ", results_folder,
+          " (p_model_lodo_cv_summary / _predictions / _terms .csv)")
+
+  # Observed vs predicted for held-out designs, final procedure (MS_step)
+  lodo_plot_data <- lodo_predictions_table[lodo_predictions_table$model == "MS_step", ]
+  print(
+    ggplot(lodo_plot_data, aes(predicted, observed)) +
+      geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+      geom_point(alpha = 0.6) +
+      facet_wrap(~ fill_plants, labeller = label_both) +
+      labs(x = paste("Predicted", primary_dv, "(design held out)"),
+           y = paste("Observed", primary_dv),
+           title = "Leave-one-design-out predictions, stepAIC procedure")
+  )
+  ggsave(file.path(model_plot_dir, "lodo_cv_observed_vs_predicted.png"),
+         width = 9, height = 5, dpi = 150)
+}
+
+
+# =============================================================================
+# SECTION 3f: RESPONSE SCALE - SIGNED ERROR vs LOG RATIO ----
+#
+# The extension model predicts the surrogate's signed proportional error,
+#   e = (estimate - true) / true,
+# and the estimate is corrected by dividing by (1 + e). Where the surrogate
+# underestimates strongly (e near -0.7 in the few-cell designs) that division is
+# very sensitive: 1 + e = 0.3, so a prediction that is off by 0.1 moves the
+# corrected richness by a third or more, and a predicted e <= -1 cannot be used
+# at all. The alternative response is the log ratio,
+#   r = log(estimate / true) = log(1 + e),
+# with the correction estimate / exp(r): always positive, and prediction errors
+# act multiplicatively on richness, the scale the result is reported on.
+# Both responses go through the same leave-one-design-out procedure (Section 3e;
+# predictors are re-selected for each response) and are compared on what matters,
+# the CORRECTED estimate of held-out designs:
+#   rmse_log_corrected          RMSE of log(corrected estimate / true richness)
+#   median_abs_error_corrected  median |corrected estimate / true - 1|
+#   n_uncorrectable             held-out rows with 1 + predicted e <= 0 (these
+#                               are left out of the two columns above)
+# r2_cv and pi_coverage are on each response's own scale.
+# This section only COMPARES. model_final, the exported models and
+# SamplingExtensionModel.R keep using `primary_dv`; adopting the log ratio as the
+# production response would mean changing those as well.
+{
+  stopifnot(identical(primary_dv, "signed_prop_error"), exists("lodo_predictions"))
+  log_ratio_dv         <- "log_ratio_error"
+  response_comparison  <- list()
+  lodo_predictions_log <- list()
+  comparison_cols <- c("model", "n_rows", "n_designs", "r2_cv", "pi_coverage",
+                       "median_abs_error_uncorrected", "median_abs_error_corrected",
+                       "rmse_log_corrected", "n_uncorrectable")
+
+  for (fp in fp_levels) {
+    dat <- df_ext[[fp]]
+    # log(1 + e) needs 1 + e > 0, i.e. a surrogate estimate above zero
+    usable <- is.finite(dat[[primary_dv]]) & (1 + dat[[primary_dv]]) > 0
+    if (any(!usable)) {
+      message("  fill_plants = ", fp, ": ", sum(!usable),
+              " row(s) with a non-positive estimate left out of BOTH responses.")
+    }
+    dat <- dat[usable, , drop = FALSE]
+    dat[[log_ratio_dv]] <- log1p(dat[[primary_dv]])
+
+    message("\n===== Response scale | fill_plants = ", fp, " (", nrow(dat), " rows) =====")
+    full_fit_log <- fit_extension_candidates(dat, log_ratio_dv, ext_ivs, c(IV1, IV2, IV3))
+    cv_log       <- lodo_cv(dat, design_col, log_ratio_dv, ext_ivs, c(IV1, IV2, IV3))
+    lodo_predictions_log[[fp]] <- cbind(fill_plants = fp, response = log_ratio_dv, cv_log$predictions)
+
+    # Signed-error predictions of the same rows, from Section 3e
+    signed_pred <- lodo_predictions[[fp]]
+    signed_pred <- signed_pred[signed_pred$id %in% as.character(dat$input_file), names(cv_log$predictions)]
+
+    response_comparison[[fp]] <- rbind(
+      cbind(fill_plants = fp, response = primary_dv,
+            lodo_summary(signed_pred, response = "signed")[, comparison_cols]),
+      cbind(fill_plants = fp, response = log_ratio_dv,
+            lodo_summary(cv_log$predictions, response = "log_ratio")[, comparison_cols])
+    )
+    print(response_comparison[[fp]], digits = 3, row.names = FALSE)
+    message("  Predictors stepAIC keeps on all rows - signed error: ",
+            paste(sub("_s$", "", attr(terms(model_final[[fp]]), "term.labels")), collapse = ", "),
+            " | log ratio: ",
+            paste(sub("_s$", "", attr(terms(full_fit_log$models$MS_step), "term.labels")), collapse = ", "))
+    final_rows <- response_comparison[[fp]][response_comparison[[fp]]$model == "MS_step", ]
+    message("  stepAIC procedure on held-out designs, RMSE of log(corrected / true): ",
+            paste0(final_rows$response, " = ", round(final_rows$rmse_log_corrected, 3),
+                   " (", final_rows$n_uncorrectable, " uncorrectable)", collapse = "; "))
+  }
+
+  response_comparison_table <- do.call(rbind, response_comparison)
+  rownames(response_comparison_table) <- NULL
+  write.csv(response_comparison_table,
+            file.path(results_folder, "p_model_lodo_cv_response_comparison.csv"), row.names = FALSE)
+  message("Response-scale comparison written to ",
+          file.path(results_folder, "p_model_lodo_cv_response_comparison.csv"))
 }
 
 

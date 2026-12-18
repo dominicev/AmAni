@@ -34,6 +34,29 @@ if (exists(".amani_output_dir")) {
 }
 
 # Ensure plot_data/ subdirectory exists for saving plot data as RDS
+# Count-only mode (run_animal_model(countOnly = TRUE), used by the simulation
+# study): only the gamma richness report and the dataset summary are produced.
+# Every block wrapped in `if (!count_only)` below is skipped: plots and maps,
+# the plant-animal overlap / correlation analyses, the grid and weights that
+# only the range simulation needs, and the simulated-occurrence export. The
+# species count then comes straight from the scaled range-size distribution
+# (see simulateScaledSpeciesRichness()).
+count_only <- isTRUE(get0(".amani_countOnly", envir = .GlobalEnv, ifnotfound = FALSE))
+if (count_only) message("COUNT-ONLY MODE: skipping range simulation, exports, plots and correlation reports.")
+
+# Count-only runs started by run_animal_model() get the plant-side inputs that do
+# not depend on the animal data (Amazon-wide plant range-size distribution,
+# plant species x cell pairs) from a cache keyed by fill_plants, and the full
+# plant table (species_counts) is not loaded. See scripts/utils/plantSideCache.R.
+plant_side <- get0(".amani_plant_side", envir = .GlobalEnv, ifnotfound = NULL)
+use_plant_side <- count_only && !is.null(plant_side)
+if (use_plant_side) message("COUNT-ONLY MODE: plant-side inputs taken from the plant-side cache (fill_plants = ", plant_side$fill_plants, ").")
+
+# Count-only runs with estimateBounds = FALSE also skip the bootstrap of the plant
+# extent model (200 refits). It only feeds the "(plant CI)" bounds of the gamma
+# report, which are then written as NA.
+skip_plant_ci <- count_only && !isTRUE(get0(".amani_estimateBounds", envir = .GlobalEnv, ifnotfound = TRUE))
+
 plot_data_dir <- file.path(output_folder, "plot_data")
 dir.create(plot_data_dir, showWarnings = FALSE, recursive = TRUE)
 
@@ -139,10 +162,10 @@ dataDir<-paste0(dirname(getwd()),"/1-FilteringPlantData/output")
 #dataDir<-paste0(dirname(dirname(getwd())),"/1-FilteringPlantData/output")
 
 
-species_counts<-occ_sf#readRDS(paste0(dataDir,"/species_counts4_filtered.rds"))
+species_counts <- if (use_plant_side) NULL else occ_sf  # NULL: not loaded, plant-side cache used instead
 #species_counts<-readRDS(paste0(dataDir,"/species_counts4_filtered.rds"))
 #endemismData<-readRDS(paste0(dataDir,"/FINAL_allEndemism_FullyFiltered.rds"))
- rm(occ_sf)
+ if (exists("occ_sf")) rm(occ_sf)
 # Extract the grid from the endemism data to preserve Stage 0 grid_ids.
 # Do NOT rebuild via st_make_grid() — different bounding box produces
 # different grid_ids that break downstream joins with species_counts.
@@ -151,6 +174,7 @@ grid_sf <- endemismData
 
 
 timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+if (!count_only) {  # plant endemism grid plots
 output_filename <- paste0("rawEndemismGridplot.", timestamp, ".pdf")
 output_path <- file.path(output_folder, output_filename)
 
@@ -177,6 +201,8 @@ p<-ggplot() +
 print(p)
 dev.off()
 
+
+}  # end if (!count_only): plant endemism grid plots
 
 #########simulate gamma richness based on distribution of all endemism (not just single cell endemics)#########
 
@@ -217,6 +243,7 @@ morphotype_distribution <- morphotype_grid_counts %>%
 
 # Step 3: Plot
 timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+if (!count_only) {  # animal range-size histogram
 output_filename <- paste0("dist.morphotype.spat.Spread.", timestamp, ".pdf")
 output_path <- file.path(output_folder, output_filename)
 
@@ -237,10 +264,13 @@ p<-ggplot(morphotype_distribution, aes(x = num_grid_cells, y = n)) +
 print(p)
 dev.off()
 
+}  # end if (!count_only): animal range-size histogram
+
 ###now do the same with the plant data:
 ###1: all the plant data
 #class(species_counts)
 
+if (!use_plant_side) {  # Amazon-wide plant range sizes computed from the full plant table
 setDF(species_counts)
 species_counts <- st_as_sf(
   species_counts,
@@ -273,6 +303,10 @@ data.table::uniqueN(species_counts$scientificName)
 plant_distribution <- plant_grid_counts %>%
   count(num_grid_cells)
 head(plant_distribution)
+} else {
+  # Same table, computed once per plant-data type by get_plant_side_cache()
+  plant_distribution <- plant_side$plant_distribution
+}  # end if (!use_plant_side): Amazon-wide plant range sizes
 
 #sum(plant_distribution$n)
 
@@ -280,6 +314,7 @@ head(plant_distribution)
 
 # Step 3: Plot
 timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+if (!count_only) {  # plant range-size histogram
 output_filename <- paste0("hist_plantSpp_spatExt.", timestamp, ".pdf")
 output_path <- file.path(output_folder, output_filename)
 
@@ -296,6 +331,8 @@ p<-ggplot(plant_distribution, aes(x = num_grid_cells, y = n)) +
   theme_minimal()
 print(p)
 dev.off()
+
+}  # end if (!count_only): plant range-size histogram
 
 ###2: just the madre de dios the plant data
 
@@ -347,6 +384,9 @@ compute_plant_richness <- function(
   plant_richness
 }
 
+# Plant richness / endemism in the animal overlap area: used only by the overlap
+# map and the plant-animal correlation reports, so skipped in count-only mode.
+if (!count_only) {
 plant_richness <- compute_plant_richness(
   species_counts,
   redoeverything = redoeverything,
@@ -421,13 +461,15 @@ print(p)
 # Close the device
 dev.off()
 
+}  # end if (!count_only): plant richness in the overlap area and its map
+
 ######get the distribution
 colnames(grid_sf)[1]<-"grid_id"
 
 #### Cell filter report: maps of ALL original cells (animals and plants) ####
 # Colours cells by Chao1 completeness, richness and occurrence count, plus the
 # plant-minus-animal completeness difference. Retained animal cells are outlined.
-if (exists(".amani_filter_summary", envir = .GlobalEnv) &&
+if (!count_only && exists(".amani_filter_summary", envir = .GlobalEnv) &&
     !is.null(.amani_filter_summary$cell_table)) {
 
   animal_cells <- .amani_filter_summary$cell_table
@@ -547,7 +589,10 @@ species_counts_joined  <- NULL  # keep downstream rm() calls safe
 species_counts_overlap <- NULL
 filtered_species_counts <- NULL
 
-plant_grid_counts <- as.data.table(sf::st_drop_geometry(species_counts))[
+# Count-only: the cached distinct species x cell pairs give the same counts
+# (distinct cells per species) without the full plant table.
+plant_cells_tbl <- if (use_plant_side) plant_side$species_cells else as.data.table(sf::st_drop_geometry(species_counts))
+plant_grid_counts <- plant_cells_tbl[
   grid_id %in% animal_grid$grid_id,
   .(num_grid_cells = uniqueN(grid_id)),
   by = scientificName
@@ -583,7 +628,7 @@ if (n_distinct_cells < 4) {
 }
 
 # Free large intermediates no longer needed (~1.5 GB)
-rm(species_counts_joined, species_counts_overlap, filtered_species_counts)
+rm(species_counts_joined, species_counts_overlap, filtered_species_counts, plant_cells_tbl)
 gc()
 
 #####plot spatial extent of plant richness in the area of overlap######
@@ -591,6 +636,7 @@ print("Plotting spatial extent of plant richness in the area of animal overlap..
 
 # Step 3: Plot
 timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+if (!count_only) {  # plant range-size histogram (overlap area)
 output_filename <- paste0("dist.PlantSpp.MDD.spat.Spread.", timestamp, ".pdf")
 output_path <- file.path(output_folder, output_filename)
 
@@ -609,6 +655,8 @@ print(p)
 dev.off()
 print("Done with that heavy plot...")
 
+}  # end if (!count_only): plant range-size histogram (overlap area)
+
 #####compare spatial extent of plant richness and animal richness in the area of overlap######
 
 #ok now i want to compare the two distributions
@@ -621,6 +669,7 @@ morphotype_distribution$group <- "Animal morphotypes"
 combined_distribution <- bind_rows(plantSpp_distribution, morphotype_distribution)
 
 timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+if (!count_only) {  # combined range-size plot and its plot data
 output_filename <- paste0("combined_SpatExtents.", timestamp, ".pdf")
 output_path <- file.path(output_folder, output_filename)
 
@@ -644,6 +693,8 @@ saveRDS(morphotype_distribution,
         file.path(plot_data_dir, "plotdata_animal_extent_distribution.rds"))
 saveRDS(combined_distribution,
         file.path(plot_data_dir, "plotdata_spatial_extent_distributions.rds"))
+
+}  # end if (!count_only): combined range-size plot and its plot data
 
 #####using plant overlap spatial extents to extrapolate on animal spatial extents########
 ####now fit a log-normal distribution to the plant data
@@ -831,6 +882,10 @@ animal_df <- morphotype_distribution %>%
   mutate(group = "Animal morphotypes")
 
 timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+# From here to the sourcing of SimulateScaledRichness.R: the fit plot, and the
+# gap-filled grid, start-cell weights and frontier weights that only the range
+# simulation uses. All skipped in count-only mode.
+if (!count_only) {
 output_filename <- paste0("animal_Spat_Ext_model.", timestamp, ".pdf")
 output_path <- file.path(output_folder, output_filename)
 
@@ -996,6 +1051,16 @@ frontier_weights <- if (is.numeric(frontier_bandwidth) && frontier_bandwidth > 0
 }
 
 
+} else {
+  # Count-only: no simulation, so no grid or weights are needed. The arguments
+  # are still passed below but simulateScaledSpeciesRichness() returns before
+  # using them.
+  available_grid_ids       <- NULL
+  sampling_weights         <- NULL
+  sampling_weights_neutral <- NULL
+  frontier_weights         <- NULL
+}  # end if (!count_only): fit plot, simulation grid and weights
+
 source(file.path(project_root, "2-ModellingAnimals/scripts/utils/SimulateScaledRichness.R"))
 
 
@@ -1154,6 +1219,7 @@ richness_floor_best <- get0(".amani_richness_floor", envir = .GlobalEnv, ifnotfo
 # The simulation now exposes the combined occurrence table directly as a compact
 # data.table (simulated_occurrence_dt), replacing the old list-of-data.frames
 # `sim_records` that was rbind-ed here (which duplicated the whole table in RAM).
+if (!count_only) {  # export of the simulated occurrences
 simulated_occurrence_df <- as.data.frame(simulated_occurrence_dt)
 head(simulated_occurrence_df)
 
@@ -1200,7 +1266,15 @@ gammaRichnessEst<-length(unique(simulated_occurrence_df$scientificName))
 print(gammaRichnessEst)
 
 
+} else {
+  # Count-only: nothing was simulated; the species count returned by
+  # simulateScaledSpeciesRichness() is the total of the scaled distribution.
+  gammaRichnessEst <- as.numeric(gammaRichnessSPRIch[[1]])
+  print(gammaRichnessEst)
+}  # end if (!count_only): export of the simulated occurrences
+
 ###########Get CI's for the extent-based gamma diversity estimator surrogate model#################
+if (!skip_plant_ci) {  # bootstrap CI of the plant extent model
 # Original data
 x_vals <- plant_df$num_grid_cells
 y_vals <- plant_df$n
@@ -1323,10 +1397,14 @@ x_pred <- ci_df$num_grid_cells
 y_pred <- predict(lognorm_lower_fit, newdata = data.frame(x_vals = x_pred))
 
 y_predUpper <- predict(lognorm_Upper_fit, newdata = data.frame(x_vals = x_pred))
+} else {
+  message("COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.")
+}  # end if (!skip_plant_ci): bootstrap CI of the plant extent model
 
 print("Exporting the plant extent model...")
 
 timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+if (!count_only) {  # plant extent model plot and its plot data
 output_filename <- paste0("plantPatExtentModel.MDD.", timestamp, ".pdf")
 output_path <- file.path(output_folder, output_filename)
 
@@ -1362,6 +1440,13 @@ dev.off()
 saveRDS(list(plant_df = plant_df, ci_df = ci_df, y_pred = y_pred, y_predUpper = y_predUpper),
         file.path(plot_data_dir, "plotdata_plant_extent_model.rds"))
 
+}  # end if (!count_only): plant extent model plot and its plot data
+
+if (skip_plant_ci) {
+  # No bootstrap: NA curves, so the code below runs unchanged and reports NA bounds
+  fit_predUpper <- data.frame(num_grid_cells = x_pred, fitted = NA_real_)
+  fit_predLower <- fit_predUpper
+} else {
 fit_predUpper <- data.frame(
   num_grid_cells = x_pred,
   fitted = predict(lognorm_Upper_fit, newdata = data.frame(x_vals = x_pred))
@@ -1371,6 +1456,8 @@ fit_predLower <- data.frame(
   num_grid_cells = x_pred,
   fitted = predict(lognorm_lower_fit, newdata = data.frame(x_vals = x_pred))
 )
+
+}  # end else: plant CI curves from the bootstrap
 
 #######CALCULATE (animal) gamma richness ranges based on species richness scaling########
 #NOTE: We already calculated the best estimate above
@@ -1569,6 +1656,11 @@ output_text <- paste0(
   "Gamma Richness Estimate (spatial extent scaling)\n",
   "================================================\n\n",
   "Fit parameters:    [", paste(fit_params, collapse = ", "), "]\n",
+  if (count_only) {
+    "Run mode: count only (species count taken from the scaled range-size distribution; no range simulation, exports, plots or correlation reports)\n"
+  } else {
+    ""
+  },
   "Plant range filling...",  if (isTRUE(get0(".amani_fill_plants", envir = .GlobalEnv, ifnotfound = FALSE))){"was used."}else{"was not used."},
   "Amazonian Animal gamma richness calculated from: ", if (isTRUE(get0(".amani_useSamplingExtension", envir = .GlobalEnv, ifnotfound = FALSE))) {"plant surrogate model + animal sampling extension model.\n"}else{"plant surrogate model\n"},
   "Extent scaling factor: ", round(animal_max / max(fit_pred$n), 6), "\n",
@@ -1582,7 +1674,8 @@ output_text <- paste0(
   "Animal log-normal fit stage: ", animal_extent_fit$status, "\n",
   "Best estimate from plant surrogate model:     ", gammaRichnessEst_report, " species\n",
   "Upper bound (plant CI):  ", partialGamma_upr, " species\n",
-  "Lower bound (plant CI):  ", partialGamma_lwr, " species\n\n",
+  "Lower bound (plant CI):  ", partialGamma_lwr, " species\n",
+  if (skip_plant_ci) "(Plant CI bounds not computed: count-only run with estimateBounds = FALSE.)\n\n" else "\n",
   
   if (!is.null(gammaRichnessFromSamplingModel_best)) {
     smp <- gammaRichnessFromSamplingModel_best
@@ -1596,6 +1689,16 @@ output_text <- paste0(
     "Sampling extension model was not used.\n\n"
   },
 
+  # Always written (floor triggered or not): the surrogate's own expected species
+  # count, before the observed-richness floor and before any sampling-extension
+  # correction. This is the figure the sampling extension model is trained on
+  # (extract_gamma_file() in AmAni.manager.R reads this line).
+  if (!is.null(richness_floor_best)) {
+    paste0("Surrogate estimate before observed-richness floor: ",
+           richness_floor_best$surrogate_unfloored, " species\n")
+  } else {
+    ""
+  },
   richness_floor_text,
   
   
@@ -1707,6 +1810,9 @@ if (!is.null(gammaRichnessFromSamplingModel_best)) {
 #NOTE: Should this be incorporated earlier in the workflow? 
 
 
+# Everything from here to the end (plant-animal correlation reports and the
+# simulated richness map) is skipped in count-only mode.
+if (!count_only) {
 filter_plant_comp <- if (exists(".amani_filter_plant_completeness", envir = .GlobalEnv)) {
   .amani_filter_plant_completeness
 } else {
@@ -2049,6 +2155,8 @@ dev.off()
 
 saveRDS(sim_richness_grid_sf[, c("grid_id", "sim_richness", "geometry")],
         file.path(plot_data_dir, "plotdata_simulated_richness_map.rds"))
+
+}  # end if (!count_only): correlation reports and simulated richness map
 
 print("Done.")
 

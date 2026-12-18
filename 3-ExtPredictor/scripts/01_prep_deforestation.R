@@ -126,7 +126,7 @@ source("scripts/utils/calcPatchStat.sub.R")
 res<-extract_patch_metrics(
     raster_path = "data/def_00_20.tif",     # SpatRaster: binary raster (1 = deforested, NA = background)
     seed = 85683,                  # numeric or NULL: random seed for reproducibility
-    min_area_m2 = 5e6,         # numeric: minimum patch area to retain (5e6 is 50 km^2)
+    min_area_m2 = 5e6,         # numeric: minimum patch area to retain (5e6 m^2 is 5 km^2)
     win_nrow = 4000,           # numeric: the height of the window
     win_ncol = 4000,           # numeric: the width of the window
     out_dir = "output/deforestTileOutStats2/",  # character: directory where outputs will be written

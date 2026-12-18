@@ -54,8 +54,89 @@ if (length(files_full) == 0) {
        "5-SensitivityTesting/scripts/2-SimBaselSampleScenarios.R (and 3-SimBioSampleScenarios.R).")
 }
 
-files_full_sub <- files_full[grepl("like|variedSiteEvenness", files_full, ignore.case = TRUE)]
-files_short_sub <- files_short[grepl("like|variedSiteEvenness", files_short, ignore.case = TRUE)]
+# Scenario sets run through the parameter grid: the organism-like sets, the
+# site-evenness set and the blocked few-cell set (script 2, section 10).
+sim_test_pattern <- "like|variedSiteEvenness|fewCellBlocks"
+files_full_sub <- files_full[grepl(sim_test_pattern, files_full, ignore.case = TRUE)]
+files_short_sub <- files_short[grepl(sim_test_pattern, files_short, ignore.case = TRUE)]
+
+#' Compare truth-scenario labels ignoring case and punctuation
+#'
+#' The truth summaries written by 1-SimTruthScenarios.R label the very-low
+#' level "very_low", while the truth and sample FILES call it "veryLow".
+#'
+#' @param x Character vector of labels.
+#' @return Labels in lower case with everything but letters and digits removed.
+normalise_truth_label <- function(x) tolower(gsub("[^A-Za-z0-9]", "", as.character(x)))
+
+#' Row of a truth summary for one scenario level (always exactly one row)
+#'
+#' @param truthInfo data.frame read from an endemism/richness truth summary CSV.
+#' @param level Character. Scenario level from the sample name, e.g. "veryLow".
+#' @return The matching row; an all-NA row if the level is not in the summary.
+lookup_truth_row <- function(truthInfo, level) {
+  hit <- which(!is.na(truthInfo$scenario) &
+                 normalise_truth_label(truthInfo$scenario) == normalise_truth_label(level))
+  if (length(hit) == 1) return(truthInfo[hit, , drop = FALSE])
+  blank_row <- truthInfo[1, , drop = FALSE]
+  blank_row[] <- NA
+  blank_row
+}
+
+#' True species richness of an endemism / richness truth scenario
+#'
+#' Uses the truth summary row when it has the value; otherwise counts the
+#' species in the truth dataset itself. The fallback is needed for the
+#' 2026-06-25 richness summary, whose very-low row has no label (NA).
+#'
+#' @param truth_row One-row data.frame from lookup_truth_row().
+#' @param dataset_type "Endemism" or "Richness".
+#' @param level Scenario level from the sample name, e.g. "veryLow".
+#' @param truth_dir Folder holding <level>.<dataset_type>.sample_*.RData.
+#' @return Number of species in the truth dataset (NA with a warning if unknown).
+true_richness_for_scenario <- function(truth_row, dataset_type, level,
+                                       truth_dir = "./5-SensitivityTesting/output/trueDatasets/") {
+  if ("n_species" %in% names(truth_row) && !is.na(truth_row$n_species[1])) {
+    return(truth_row$n_species[1])
+  }
+  truth_files <- list.files(truth_dir, full.names = TRUE,
+                            pattern = paste0("^", level, "\\.", dataset_type, "\\.sample_.*\\.RData$"))
+  if (length(truth_files) == 0) {
+    warning("No truth summary row or truth dataset for ", dataset_type, ".", level,
+            "; true richness set to NA.", call. = FALSE)
+    return(NA_real_)
+  }
+  truth_env   <- new.env()
+  truth_names <- load(sort(truth_files)[length(truth_files)], envir = truth_env)
+  length(unique(get(truth_names[1], envir = truth_env)$species))
+}
+
+# --- Superseded samples -----------------------------------------------------------
+# A sample whose model runs failed and that was redrawn (see "Redrawing sample
+# datasets whose model runs fail" below) is listed in this file and left out of
+# every step: the run grid, the completeness sweep and the scrape.
+sim_superseded_file <- file.path(data.dir, "superseded_samples.csv")
+
+#' Names of the sample files that have been replaced by a redraw
+#' @return Character vector of file names (empty if none).
+read_superseded_samples <- function() {
+  if (!file.exists(sim_superseded_file)) return(character(0))
+  as.character(read.csv(sim_superseded_file, stringsAsFactors = FALSE)$sample_file)
+}
+
+#' Sample files to run: matching sim_test_pattern and not superseded
+#' @param sample_dir Folder holding the sample .RData files.
+#' @param pattern Regular expression selecting the scenario sets.
+#' @return Character vector of full paths.
+list_sim_sample_files <- function(sample_dir = data.dir, pattern = sim_test_pattern) {
+  all_files <- list.files(sample_dir, pattern = "\\.RData$", full.names = TRUE)
+  keep <- grepl(pattern, basename(all_files), ignore.case = TRUE) &
+    !basename(all_files) %in% read_superseded_samples()
+  all_files[keep]
+}
+
+files_full_sub  <- list_sim_sample_files()
+files_short_sub <- basename(files_full_sub)
 length(files_full_sub)
 
 # --- Output root for this round of simulations --------------------------------
@@ -65,7 +146,222 @@ length(files_full_sub)
 # the scrape pools every run folder AND its archive/ subfolders as replicates,
 # so the two rounds must not share a root.
 sim_output_prefix <- "p2_"
+
+# Count-only model runs: write the gamma report and dataset summary and skip the
+# species-range simulation, the simulated-occurrence export, the plots and the
+# correlation reports. The training table needs only the species count, which is
+# computed before the simulation. Set to FALSE for the full output of every run.
+sim_count_only <- TRUE
 sim_output_root   <- paste0("./", sim_output_prefix, "output/")
+
+# =============================================================================
+# Redrawing sample datasets whose model runs fail
+# -----------------------------------------------------------------------------
+# Sparse samples (few cells, low completeness) can make run_animal_model() fail.
+# Whether it fails is a property of the sample that was drawn, so re-running the
+# same sample fails again; the remedy is a NEW draw of the same sampling design.
+# After the main grid has run, every sample dataset that lacks a gamma report
+# for a required setting is redrawn (same design, new seed) and ALL settings are
+# run on the replacement, so a dataset's settings always share one sample. This
+# repeats until the dataset is complete or sim_max_redraws is reached; the cap
+# stops a design that can never succeed from looping forever.
+# NOTE: datasets that survive are, by construction, ones the model can fit.
+# =============================================================================
+library(data.table)
+
+sim_max_redraws           <- 10L          # redraws allowed per design
+sim_abundance_col_redraw  <- "rel_abund"  # keep equal to sim_abundance_col in 2-SimBaselSampleScenarios.R
+sim_abundance_seed_redraw <- 4318L        # keep equal to sim_abundance_seed in 2-SimBaselSampleScenarios.R
+sim_last_run              <- NULL         # set by run_one_sim(): folder targeted by the latest call
+sim_redraw_cache          <- new.env()    # truth + GBIF data, loaded once on the first redraw
+
+#' Record that a sample file has been replaced by a redraw
+#' @param old_file,new_file Paths of the failed sample and of its replacement.
+#' @param reason Character. Why the old sample was replaced.
+#' @return NULL, invisibly (appends one row to superseded_samples.csv).
+record_superseded_sample <- function(old_file, new_file, reason) {
+  entry <- data.frame(sample_file = basename(old_file), replaced_by = basename(new_file),
+                      reason = reason, recorded = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+                      stringsAsFactors = FALSE)
+  write.table(entry, sim_superseded_file, sep = ",", row.names = FALSE,
+              col.names = !file.exists(sim_superseded_file),
+              append = file.exists(sim_superseded_file), qmethod = "double")
+  invisible(NULL)
+}
+
+#' Sampling design of an existing sample file
+#'
+#' Reads the scenario from the sample itself and the sampling arguments from the
+#' matching row of its summary CSV (<prefix>.summary_<timestamp>.csv).
+#'
+#' @param sample_file Path of a sample .RData file.
+#' @return list: scenario, prefix (scenario set), sampling_level (middle part of
+#'   the file name), design (one-row data.frame of sampling arguments, including
+#'   the seed), sample_file.
+read_sample_design <- function(sample_file) {
+  sample_env   <- new.env()
+  sample_names <- load(sample_file, envir = sample_env)
+  scenario     <- as.character(unique(get(sample_names[1], envir = sample_env)$scenario))
+  file_base    <- sub("\\.sample_.*$", "", basename(sample_file))
+  stamp        <- sub("^.*\\.sample_([0-9]{8}_[0-9]{6})\\.RData$", "\\1", basename(sample_file))
+  prefix       <- sub("^.*_", "", file_base)
+  stopifnot(length(scenario) == 1,
+            startsWith(file_base, paste0(scenario, "_")),
+            endsWith(file_base, paste0("_", prefix)))
+  sampling_level <- substr(file_base, nchar(scenario) + 2, nchar(file_base) - nchar(prefix) - 1)
+  summary_file   <- file.path(dirname(sample_file), paste0(prefix, ".summary_", stamp, ".csv"))
+  if (!file.exists(summary_file)) stop("Summary file not found for ", basename(sample_file))
+  summary_info <- read.csv(summary_file, stringsAsFactors = FALSE)
+  design       <- summary_info[summary_info$scenario == scenario, , drop = FALSE]
+  if (nrow(design) != 1) stop("No unique summary row for scenario '", scenario, "' in ", basename(summary_file))
+  list(scenario = scenario, prefix = prefix, sampling_level = sampling_level,
+       design = design, sample_file = sample_file)
+}
+
+#' Truth and GBIF data needed to redraw a sample (loaded once, then cached)
+#' @param verbose Logical. Default TRUE.
+#' @return list: truth (baseline truth with latent abundances), gbif.
+load_redraw_inputs <- function(verbose = TRUE) {
+  if (is.null(sim_redraw_cache$truth)) {
+    if (verbose) message("Loading truth and GBIF data for redraws (once)...")
+    source("./5-SensitivityTesting/scripts/utils/helpers.R")
+    source("./5-SensitivityTesting/scripts/utils/samplingFunctions.R")
+    source("./5-SensitivityTesting/scripts/utils/outputSample.R")
+    load_first <- function(path) {
+      load_env <- new.env()
+      get(load(path, envir = load_env)[1], envir = load_env)
+    }
+    gbif  <- load_first("./5-SensitivityTesting/data/rawData/animal_grid_data.RData")
+    truth <- load_first("./5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData")
+    truth$species <- truth$scientificName
+    # Same latent abundances as 2-SimBaselSampleScenarios.R (same data, same seed)
+    truth <- assign_latent_abundance(truth, empirical_record_counts(gbif, verbose = verbose),
+                                     abundance_col = sim_abundance_col_redraw,
+                                     seed = sim_abundance_seed_redraw, verbose = verbose)
+    sim_redraw_cache$truth <- truth
+    sim_redraw_cache$gbif  <- gbif
+  }
+  list(truth = sim_redraw_cache$truth, gbif = sim_redraw_cache$gbif)
+}
+
+#' Draw a replacement sample with the design of an existing one
+#'
+#' Same sample_Sites() arguments as the original, with seed = original seed +
+#' 20000 + attempt (outside the range the sampling scripts use). Written to
+#' data.dir by output_sample_results() under the same name with a new timestamp.
+#'
+#' @param sample_design Output of read_sample_design() for the ORIGINAL sample.
+#' @param attempt Integer. Redraw number for this design (1, 2, ...).
+#' @param verbose Logical. Default TRUE.
+#' @return Path of the new sample .RData file.
+redraw_sample <- function(sample_design, attempt, verbose = TRUE) {
+  design <- sample_design$design
+  if (!identical(as.character(design$detection), "abundance")) {
+    stop("Redrawing is implemented for abundance-based samples only: ",
+         basename(sample_design$sample_file))
+  }
+  inputs     <- load_redraw_inputs(verbose = verbose)
+  na_to_null <- function(x) if (length(x) == 0 || is.na(x)) NULL else x
+  new_seed   <- if (is.na(design$seed)) NULL else as.integer(design$seed) + 20000L + as.integer(attempt)
+  if (verbose) {
+    message("Redrawing ", sample_design$scenario, " (", sample_design$prefix, "), attempt ", attempt,
+            ", seed ", if (is.null(new_seed)) "NULL" else new_seed)
+  }
+  result <- sample_Sites(
+    inputs$truth,
+    prop_species      = design$prop_species,
+    prop_sites        = if (is.na(design$prop_sites)) 1 else design$prop_sites,
+    n_sites           = na_to_null(design$n_sites_requested),
+    endemicity_sites  = na_to_null(as.character(design$endemicity_label)),
+    richness_sites    = na_to_null(as.character(design$richness_label)),
+    clustering        = na_to_null(as.character(design$clustering_label)),
+    animal_occ_Samples = inputs$gbif,
+    sampling_evenness = as.character(design$sampling_evenness),
+    seed              = new_seed,
+    abundance_col     = sim_abundance_col_redraw
+  )
+  file_base    <- paste0(sample_design$scenario, "_", sample_design$sampling_level, "_", sample_design$prefix)
+  is_this_base <- function() {
+    sample_files <- list.files(data.dir, pattern = "\\.RData$")
+    sample_files[sub("\\.sample_.*$", "", sample_files) == file_base]
+  }
+  files_before <- is_this_base()
+  Sys.sleep(1.1)   # file names carry a timestamp to the second
+  output_sample_results(
+    sampling_results = stats::setNames(list(result), sample_design$scenario),
+    scenario_levels  = sample_design$scenario,
+    sampling_levels  = sample_design$sampling_level,
+    true_occ_data    = inputs$truth,
+    output_folder    = data.dir,
+    output_prefix    = sample_design$prefix,
+    plot             = FALSE
+  )
+  new_file <- setdiff(is_this_base(), files_before)
+  if (length(new_file) != 1) stop("Could not identify the redrawn sample file for ", file_base)
+  file.path(data.dir, new_file)
+}
+
+#' Run one (sample file, setting) pair and report whether it produced a gamma report
+#' @param fn Index into files_full_sub.
+#' @param set Row of settingCombinations.
+#' @return TRUE if the run folder holds a gamma report afterwards.
+run_one_sim_checked <- function(fn, set) {
+  run_one_sim(fn, set)
+  !is.null(sim_last_run) &&
+    sim_run_done(sim_last_run$folder_name, suffix = sim_last_run$run_suffix)
+}
+
+#' Redraw and re-run sample datasets with failed model runs
+#'
+#' For each failed sample file: redraw the sample, mark the failed one as
+#' superseded, refresh files_full_sub (global) and run every setting on the
+#' replacement; repeat until all required settings succeed or max_redraws is hit.
+#'
+#' @param failed_files Paths of sample files with at least one failed required run.
+#' @param run_fun Function(fn, set) returning TRUE on success.
+#' @param required_sets Rows of settingCombinations that must succeed.
+#' @param max_redraws Maximum number of redraws per design.
+#' @param verbose Logical. Default TRUE.
+#' @return data.frame: one row per failed design (original and final sample
+#'   file, number of redraws, whether the final sample is complete).
+redo_failed_datasets <- function(failed_files, run_fun = run_one_sim_checked,
+                                 required_sets = sim_required_sets,
+                                 max_redraws = sim_max_redraws, verbose = TRUE) {
+  redo_log <- NULL
+  for (failed_file in failed_files) {
+    sample_design <- read_sample_design(failed_file)
+    current_file  <- failed_file
+    attempt       <- 0L
+    complete      <- FALSE
+    while (!complete && attempt < max_redraws) {
+      attempt  <- attempt + 1L
+      new_file <- redraw_sample(sample_design, attempt, verbose = verbose)
+      record_superseded_sample(current_file, new_file,
+                               reason = "a required model run produced no gamma report")
+      # The run functions index files_full_sub, so the global list is refreshed
+      files_full_sub  <<- list_sim_sample_files()
+      files_short_sub <<- basename(files_full_sub)
+      fn_new <- match(basename(new_file), basename(files_full_sub))
+      set_ok <- logical(nrow(settingCombinations))
+      for (set in seq_len(nrow(settingCombinations))) set_ok[set] <- run_fun(fn_new, set)
+      complete     <- all(set_ok[required_sets])
+      current_file <- new_file
+      if (verbose) {
+        message("  ", basename(new_file), ": ", sum(set_ok), " of ", length(set_ok),
+                " settings succeeded", if (complete) " - complete" else " - not complete")
+      }
+    }
+    if (!complete) {
+      warning("Design ", sample_design$scenario, " (", sample_design$prefix, ") still has failed runs after ",
+              max_redraws, " redraws; its last sample is kept with incomplete results.", call. = FALSE)
+    }
+    redo_log <- rbind(redo_log, data.frame(
+      scenario = sample_design$scenario, scenario_set = sample_design$prefix,
+      original_sample = basename(failed_file), final_sample = basename(current_file),
+      redraws = attempt, complete = complete, stringsAsFactors = FALSE))
+  }
+  redo_log
+}
 
 #' Short token that identifies one sample file in run-folder names
 #'
@@ -194,7 +490,55 @@ settingCombinations3 <- tidyr::expand_grid(
   )
 )
 
-settingCombinations<-bind_rows(list(settingCombinations3, settingCombinations2, settingCombinations1))
+# The 2026-08 settings table (kept for reference; `set` numbers in old p_output
+# folder names and in target_specs below index THIS table). Rows 4, 5 and 9 were
+# identical, so 2 of every 12 runs were repeats.
+settingCombinations_2026_08 <- bind_rows(list(settingCombinations3, settingCombinations2, settingCombinations1))
+
+# --- Parameter settings for this round ------------------------------------------
+# Baseline: fill_animals = FALSE, no plant-completeness filter, all three
+# fit_params. Each axis is varied one at a time around that baseline, as before:
+#   fit_params (4 variants),
+#   fill_animals (FALSE / TRUE)
+# and the whole set is now repeated at BOTH fill_plants levels. In 2026-08 the
+# fit_params axis was only run with fill_plants = FALSE, so it
+# was never evaluated under the fill_plants = TRUE setting used in production.
+#
+# filter_plant_completeness is NOT varied (dropped 2026-12-17). It only restricts
+# the plant cells used in the plant-animal correlation reports at the end of
+# 02_animalAnalysis.R; it is read after the gamma report is written, so it cannot
+# change the richness estimate (the 2026-08 table shows the same estimates at
+# every filter level), and count-only runs skip the correlation reports
+# altogether. Its three levels would be exact repeats of the baseline row.
+# 2 x (4 + 1) = 10 distinct settings.
+sim_fit_params_all <- c("amplitude", "meanlog", "sdlog")
+sim_setting_axes <- bind_rows(
+  # fit_params axis (includes the baseline row)
+  tidyr::expand_grid(fill_animals = FALSE, filter_plant_completeness = list(NULL),
+                     fit_params = list("amplitude", c("amplitude", "meanlog"),
+                                       c("amplitude", "sdlog"), sim_fit_params_all)),
+  # plant-completeness filter axis: dropped, it cannot change the estimate (see above)
+  # tidyr::expand_grid(fill_animals = FALSE, filter_plant_completeness = list(0.5, 0.75, 0.9),
+  #                    fit_params = list(sim_fit_params_all)),
+  # fill_animals axis
+  tidyr::expand_grid(fill_animals = TRUE, filter_plant_completeness = list(NULL),
+                     fit_params = list(sim_fit_params_all))
+)
+settingCombinations <- tidyr::expand_grid(fill_plants = c(FALSE, TRUE), sim_setting_axes)
+
+# No setting may appear twice
+sim_setting_key <- paste(
+  settingCombinations$fill_plants, settingCombinations$fill_animals,
+  vapply(settingCombinations$filter_plant_completeness,
+         function(x) if (is.null(x)) "none" else as.character(x), character(1)),
+  vapply(settingCombinations$fit_params, toString, character(1)),
+  sep = " | "
+)
+if (anyDuplicated(sim_setting_key)) {
+  stop("Duplicated parameter settings: ",
+       paste(unique(sim_setting_key[duplicated(sim_setting_key)]), collapse = "; "))
+}
+message("Parameter settings: ", nrow(settingCombinations), " (all distinct)")
 
 fn=5
 set=3
@@ -233,7 +577,9 @@ target_specs$fn <- vapply(target_specs$pattern, function(p) {
 # --- Which (input file, parameter set) pairs to run --------------------------
 # Default: the FULL grid (every sample file x every row of settingCombinations),
 # which is what rebuilding the training table from scratch needs. Set
-# rerun_incomplete_only <- TRUE to run only the hand-listed target_specs above
+# rerun_incomplete_only <- TRUE to run only the hand-listed target_specs above.
+# NOTE: target_specs$set indexes the 2026-08 settings table
+# (settingCombinations_2026_08), not the current one; rewrite it before reuse
 # (the 2026-08 patch for the 10 runs that never produced a gamma report).
 rerun_incomplete_only <- FALSE
 run_specs <- if (rerun_incomplete_only) {
@@ -246,9 +592,20 @@ run_specs <- if (rerun_incomplete_only) {
 }
 message("Simulation runs queued: ", nrow(run_specs), " -> ", sim_output_root)
 
-for (t in seq_len(nrow(run_specs))) {
-  fn  <- run_specs$fn[t]
-  set <- run_specs$set[t]
+#' Run the animal model for one (sample file, setting) pair
+#'
+#' Was the body of the main run loop; it is a function so that redrawn samples
+#' (redo_failed_datasets()) go through exactly the same steps. Errors are caught
+#' and reported, as before; use run_one_sim_checked() to learn whether the run
+#' produced a gamma report.
+#'
+#' @param fn Index into files_full_sub.
+#' @param set Row of settingCombinations.
+#' @return NULL, invisibly. Sets the global sim_last_run to the run folder targeted.
+run_one_sim <- function(fn, set) {
+  # NULL until the run folder is known, so a failure before that point is not
+  # mistaken for the previous call's folder
+  sim_last_run <<- NULL
   tryCatch({
   
     loaded_objects <- load(files_full_sub[fn])
@@ -311,6 +668,7 @@ for (t in seq_len(nrow(run_specs))) {
 
     # Suffix run_animal_model() appends to the output folder for this run
     run_suffix <- paste0("_", toString(set))
+    sim_last_run <<- list(folder_name = folder_name, run_suffix = run_suffix)
     
 #undebug(run_animal_model) ###NOTE: If there are only a handful of sites and the overlap with plant data happens to be very small, then the model will fail with the error:
 #
@@ -346,7 +704,7 @@ if (existingOut) {
                      # Extension OFF: the training table must hold the surrogate-only
                      # estimate. Leaving it at the default (TRUE) would apply the
                      # current extension model to its own training data.
-                     useSamplingExtension = FALSE,
+                     useSamplingExtension = FALSE, countOnly = sim_count_only,
                      fill_plants=settingCombinations$fill_plants[[set]],
                      fill_animals=settingCombinations$fill_animals[[set]],
                      fit_params = settingCombinations$fit_params[[set]],
@@ -356,6 +714,42 @@ if (existingOut) {
   }, error = function(e) {
     message("Error at iteration ", fn, ": ", conditionMessage(e))
   })
+}
+
+# --- Run the grid ------------------------------------------------------------------
+run_specs$sample_file <- files_full_sub[run_specs$fn]
+run_specs$ok          <- FALSE
+for (t in seq_len(nrow(run_specs))) {
+  run_specs$ok[t] <- run_one_sim_checked(run_specs$fn[t], run_specs$set[t])
+}
+message(sum(!run_specs$ok), " of ", nrow(run_specs), " runs produced no gamma report")
+
+# --- Redraw and re-run datasets with failed runs -----------------------------------
+# Settings that must succeed for a dataset to count as complete: the settings
+# with fill_plants = TRUE (2026-12-17; before, all settings). With unfilled plants
+# the model often cannot be fitted to very small samples: in the pilot, 12 of 30
+# runs on 5-cell samples stopped with "Insufficient plant range-size variation",
+# against none with filled plants. Requiring those runs would redraw about 40% of
+# the 5-cell datasets until a draw with enough plant overlap came up, biasing
+# which few-cell samples the filled-plant model is trained on. A dataset whose
+# unfilled runs fail is therefore KEPT: its filled rows are used and its unfilled
+# rows are missing (the unfilled-plant model then has fewer few-cell rows).
+# Use seq_len(nrow(settingCombinations)) to require every setting again.
+sim_required_sets <- which(as.logical(settingCombinations$fill_plants))
+message("Settings required for a dataset to be complete (fill_plants = TRUE): ",
+        paste(sim_required_sets, collapse = ", "))
+sim_redo_log      <- NULL
+if (!rerun_incomplete_only) {
+  failed_files <- unique(run_specs$sample_file[!run_specs$ok & run_specs$set %in% sim_required_sets])
+  if (length(failed_files) > 0) {
+    message(length(failed_files), " sample dataset(s) have failed runs; redrawing (up to ",
+            sim_max_redraws, " times each)")
+    sim_redo_log <- redo_failed_datasets(failed_files)
+    print(sim_redo_log)
+    write.csv(sim_redo_log,
+              file.path(data.dir, paste0("redraw_log_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")),
+              row.names = FALSE)
+  }
 }
 
 #these functions will let me parameterize min_completeness in the loop below
@@ -390,7 +784,187 @@ compute_completeness_stats <- function(completeness_computed) {
 }
 
 
-# Minimum per-cell completeness floors to test.
+# --- Completeness sweep: which per-cell completeness the floors apply to -----------
+#   "chao1" - ESTIMATED completeness: Chao1 completeness of the cell (observed
+#             species / Chao1 richness), from the record counts of the sample as
+#             exported to the animal model, computed with the model's own
+#             compute_cell_stats(). This is the quantity min_completeness filters
+#             on in a real run, so the sweep tests a filter that can actually be
+#             applied to real data. Needs abundance-based samples (n_records).
+#   "true"  - observed distinct species / true species richness of the cell. Only
+#             knowable in simulation. This was the 2026-08 sweep.
+# Samples without n_records fall back to "true" (with a warning). Output folders
+# carry the source in their tag ("e07" = estimated/Chao1 floor 0.7, "c07" = true
+# floor 0.7), so runs made under the two definitions never share a folder.
+sweep_completeness_source <- "chao1"
+
+# Minimum number of records a cell needs before a Chao1 floor can retain it.
+# Chao1 completeness is unreliable in cells with few records: a cell holding a
+# single record has no doubletons and at most one singleton, so it reads as 100%
+# complete, and such cells would pass every floor. In the 2026-12-17 test samples
+# the mean |Chao1 - true| completeness was 0.61 for cells with 1-4 records, 0.27
+# for 5-9, 0.22 for 10-19 and 0.15 or less from 20 records up, and 9 of the 10
+# cells that read as >= 0.7 complete while truly < 0.35 had fewer than 20 records.
+# Records are the sample's own n_records (all records drawn, NOT capped at
+# sim_max_records_per_species_cell), as a real dataset would count them.
+# Applies only when the floor is on Chao1 completeness; the "true" sweep is
+# unchanged. Set to 1 to switch the requirement off.
+# Output folders do not carry this value: changing it after sweep runs exist
+# changes which cells a run should contain, which sweep_input_is_current()
+# detects (the run is then skipped with a warning until its folders are removed).
+sweep_min_records <- 20
+
+source("./2-ModellingAnimals/scripts/utils/computeCellStats.R")  # compute_cell_stats(); no side effects
+
+#' Per-cell completeness for the completeness sweep
+#'
+#' Chao1 completeness is computed exactly as 5-IDParamSens.2.R
+#' (compute_estimated_completeness()) and the animal model compute it: one row
+#' per record, each species x cell repeated min(n_records, max_records) times,
+#' passed to compute_cell_stats(method = "Chao1").
+#'
+#' @param df Sample table (one row per species x cell) with grid_id, species
+#'   and, for abundance-based samples, n_records.
+#' @param true_richness data.frame with grid_id and n_true (true species per cell).
+#' @param completeness_source "chao1" or "true" (default sweep_completeness_source).
+#' @param max_records Cap on records per species x cell, as exported to the model.
+#' @param verbose Logical. Print a one-line summary.
+#' @return data.frame, one row per sampled cell: grid_id, n_obs, n_true,
+#'   completeness_true, completeness_chao1 and n_records (records in the cell,
+#'   uncapped; both NA without n_records) and
+#'   completeness (the one the sweep thresholds on). The source actually used
+#'   is in attr(, "completeness_source").
+sweep_cell_completeness <- function(df, true_richness,
+                                    completeness_source = sweep_completeness_source,
+                                    max_records = sim_max_records_per_species_cell,
+                                    verbose = TRUE) {
+  completeness_source <- match.arg(completeness_source, c("chao1", "true"))
+  # Plain data.frame: compute_cell_stats() relies on data.frame `[, cols]` semantics
+  occ_data <- as.data.frame(df)
+
+  # True completeness (always kept, for reference)
+  sc_cells <- compute_site_completeness(occ_data, true_richness)
+  names(sc_cells)[names(sc_cells) == "completeness"] <- "completeness_true"
+
+  # Chao1 completeness from the records as the model sees them
+  has_counts <- "n_records" %in% names(occ_data)
+  sc_cells$completeness_chao1 <- NA_real_
+  sc_cells$n_records          <- NA_real_
+  if (has_counts) {
+    occ_records <- data.frame(grid_id    = occ_data$grid_id,
+                              Morphotype = occ_data$species,
+                              stringsAsFactors = FALSE)
+    n_rep       <- pmin(occ_data$n_records, max_records)
+    occ_records <- occ_records[rep(seq_len(nrow(occ_records)), n_rep), , drop = FALSE]
+    cell_stats  <- compute_cell_stats(occ_records, method = "Chao1", verbose = FALSE)$cell_stats
+    sc_cells$completeness_chao1 <- cell_stats$completeness[match(sc_cells$grid_id, cell_stats$grid_id)]
+    # Records per cell as drawn (uncapped), for the minimum-records requirement
+    cell_records <- tapply(occ_data$n_records, occ_data$grid_id, sum)
+    sc_cells$n_records <- as.numeric(cell_records[match(as.character(sc_cells$grid_id), names(cell_records))])
+  }
+
+  if (completeness_source == "chao1" && !has_counts) {
+    warning("Completeness sweep: the sample has no n_records, so Chao1 completeness cannot ",
+            "be computed; using TRUE completeness for this dataset.", call. = FALSE)
+    completeness_source <- "true"
+  }
+  sc_cells$completeness <- if (completeness_source == "chao1") {
+    sc_cells$completeness_chao1
+  } else {
+    sc_cells$completeness_true
+  }
+  attr(sc_cells, "completeness_source") <- completeness_source
+
+  if (verbose) {
+    message("Completeness sweep (", completeness_source, "): ", nrow(sc_cells), " cells, median ",
+            "completeness ", round(stats::median(sc_cells$completeness, na.rm = TRUE), 3),
+            " (true: ", round(stats::median(sc_cells$completeness_true, na.rm = TRUE), 3), ")")
+  }
+  sc_cells
+}
+
+#' Cells retained at one completeness floor
+#'
+#' The single definition of the sweep's cell rule, used by the sweep and by the
+#' scrape: completeness >= floor and, when the floor is on Chao1 completeness,
+#' at least min_records records in the cell.
+#'
+#' @param sc_cells Output of sweep_cell_completeness().
+#' @param floor_c Numeric. Completeness floor.
+#' @param min_records Minimum records per cell (default sweep_min_records).
+#'   Ignored for a true-completeness floor.
+#' @param verbose Logical. Report how many cells each criterion removes.
+#' @return Vector of the grid_ids retained.
+sweep_keep_cells <- function(sc_cells, floor_c, min_records = sweep_min_records,
+                             verbose = FALSE) {
+  passes_floor <- !is.na(sc_cells$completeness) & sc_cells$completeness >= floor_c
+  uses_chao1   <- identical(attr(sc_cells, "completeness_source"), "chao1")
+  enough_records <- if (uses_chao1) {
+    !is.na(sc_cells$n_records) & sc_cells$n_records >= min_records
+  } else {
+    rep(TRUE, nrow(sc_cells))
+  }
+  if (verbose) {
+    message("  floor ", floor_c, ": ", sum(passes_floor), " of ", nrow(sc_cells),
+            " cells meet the completeness floor",
+            if (uses_chao1) paste0("; ", sum(passes_floor & !enough_records),
+                                   " of those have fewer than ", min_records, " records") else "",
+            "; ", sum(passes_floor & enough_records), " retained.")
+  }
+  sc_cells$grid_id[passes_floor & enough_records]
+}
+
+#' Number of rows the model input of a sweep run should have
+#'
+#' @param df Sample table (grid_id and, for abundance-based samples, n_records).
+#' @param keep_cells grid_ids retained (sweep_keep_cells()).
+#' @param max_records Cap on rows per species x cell, as in sim_export_table().
+#' @return Integer row count of the exported CSV for those cells.
+sweep_expected_rows <- function(df, keep_cells,
+                                max_records = sim_max_records_per_species_cell) {
+  n_rep <- if ("n_records" %in% names(df)) pmin(df$n_records, max_records) else rep(1, nrow(df))
+  sum(n_rep[df$grid_id %in% keep_cells])
+}
+
+#' Was an existing sweep input written under the current sweep settings?
+#'
+#' Sweep runs are resumable and their folders do not encode sweep_min_records,
+#' so an input CSV left by a run made under different settings would silently be
+#' reused. Its row count gives it away.
+#'
+#' @param csv_path Path of the existing model input CSV.
+#' @param n_expected Rows the current settings would write.
+#' @param label Run name used in the warning.
+#' @return TRUE if the file is absent (nothing to check) or has n_expected rows;
+#'   FALSE, with a warning, otherwise.
+sweep_input_is_current <- function(csv_path, n_expected, label = basename(csv_path)) {
+  if (!file.exists(csv_path)) return(TRUE)
+  n_existing <- nrow(data.table::fread(csv_path, select = 1L, showProgress = FALSE))
+  if (n_existing == n_expected) return(TRUE)
+  warning(label, ": the existing model input has ", n_existing, " rows but the current sweep ",
+          "settings (sweep_completeness_source, sweep_min_records) select ", n_expected,
+          ". It was made under different settings; this run is skipped. Delete its data and ",
+          "output folders to redo it.", call. = FALSE)
+  FALSE
+}
+
+#' Folder tag of one completeness-sweep run
+#'
+#' @param floor_c Numeric. Completeness floor, e.g. 0.7.
+#' @param completeness_source "chao1" or "true" (as used for the dataset).
+#' @return Character tag: "e07" (estimated / Chao1) or "c07" (true), for 0.7.
+sweep_floor_tag <- function(floor_c, completeness_source) {
+  paste0(if (identical(completeness_source, "chao1")) "e" else "c",
+         sub("\\.", "", format(floor_c, nsmall = 1)))
+}
+
+# Minimum per-cell completeness floors to test. A cell is retained only if its
+# completeness (see sweep_completeness_source above) meets or exceeds the floor.
+# Filtering happens upstream (cell subsetting), so the model's own
+# min_occurrences / min_completeness filters stay disabled.
+#
+# 2026-08 note, describing sweep_completeness_source = "true" and the
+# species-level samples of that round (the current samples DO carry abundances):
 # A cell is retained only if its TRUE completeness (observed distinct species /
 # true species richness in that cell) meets or exceeds the floor. Because the
 # simulated data have no meaningful abundances (every species has a single
@@ -431,7 +1005,9 @@ true_richness <- aggregate(
 # dedup entirely to process all 22.
 sens_base <- sub("\\.sample.*$", "", basename(files_full_sub))
 sens_idx  <- which(!grepl("roachLike", basename(files_full_sub)) &
-                     !grepl("^even_",   basename(files_full_sub)))
+                     !grepl("^even_",   basename(files_full_sub)) &
+                     # few-cell designs have too few cells to thin further
+                     !grepl("fewCellBlocks", basename(files_full_sub)))
 sens_idx  <- vapply(unique(sens_base[sens_idx]), function(b) {
   hits <- sens_idx[sens_base[sens_idx] == b]
   # Filenames sort chronologically, so the last after ordering is the newest
@@ -450,10 +1026,13 @@ for (fn in sens_idx) {
     
     loaded_objects <- load(files_full_sub[fn])
     
-    # Per-cell true completeness = observed distinct species / true richness.
+    # Per-cell completeness of this sample.
     # FIX: use `<-` (was `<`, a comparison) and pass the loaded data frame `df`,
     # not `loaded_objects` (the character vector of object names from load()).
-    sc_cells <- compute_site_completeness(df, true_richness)
+    # Per-cell completeness the floors apply to (Chao1 by default; see
+    # sweep_completeness_source) and the source actually used for this dataset.
+    sc_cells <- sweep_cell_completeness(df, true_richness)
+    sweep_source_used <- attr(sc_cells, "completeness_source")
     comp_stats <- compute_completeness_stats(sc_cells)
     meanSamplingCompletionOfAllCells <- comp_stats$comp_mean
     
@@ -503,23 +1082,26 @@ for (fn in sens_idx) {
     # --- Sweep each minimum per-cell completeness floor ---------------------
     for (floor_c in completeness_floors) {
       
-      # Cells whose TRUE completeness meets or exceeds the floor
-      keep_cells <- sc_cells$grid_id[!is.na(sc_cells$completeness) &
-                                       sc_cells$completeness >= floor_c]
+      # Cells whose completeness (Chao1 or true, see above) meets or exceeds the floor
+      # and, under a Chao1 floor, that hold at least sweep_min_records records
+      keep_cells <- sweep_keep_cells(sc_cells, floor_c, verbose = TRUE)
       
       # A high floor can leave no qualifying cells; skip rather than run an
       # empty dataset (which would fail the model fit).
       if (length(keep_cells) == 0L) {
         message(base_folder, " floor=", floor_c,
-                ": no cells meet the completeness floor. Skipping.")
+                ": no cells meet the completeness floor",
+                if (identical(sweep_source_used, "chao1")) paste0(" with at least ", sweep_min_records, " records") else "",
+                ". Skipping.")
         next
       }
       
       export_filt <- export_all[export_all$grid_id %in% keep_cells,
                                 setdiff(names(export_all), "grid_id")]
       
-      # Tag every path with the completeness floor (e.g. 0.7 -> "c07")
-      floor_tag   <- paste0("c", sub("\\.", "", format(floor_c, nsmall = 1)))
+      # Tag every path with the completeness floor and its source
+      # (0.7 -> "e07" for a Chao1 floor, "c07" for a true-completeness floor)
+      floor_tag   <- sweep_floor_tag(floor_c, sweep_source_used)
       folder_name <- paste0(base_folder, "_", floor_tag)
       # Suffix run_animal_model() appends to the output folder for this run
       run_suffix  <- paste0("_", toString(set), "_", floor_tag)
@@ -535,11 +1117,13 @@ for (fn in sens_idx) {
       # Write the filtered intermediate file, but NEVER overwrite an existing one
       if (file.exists(full_path)) {
         message(folder_name, ": intermediate file already exists. Not overwriting.")
+        # It must be the input the current sweep settings would write
+        if (!sweep_input_is_current(full_path, nrow(export_filt), folder_name)) next
       } else {
         write.csv(export_filt, full_path, row.names = FALSE)
         message(folder_name, ": wrote ", nrow(export_filt), " rows from ",
                 length(keep_cells), " of ", nrow(sc_cells),
-                " cells (completeness floor ", floor_c, ").")
+                " cells (", sweep_source_used, " completeness floor ", floor_c, ").")
       }
       
       #undebug(run_animal_model) ###NOTE: If there are only a handful of sites and the overlap with plant data happens to be very small, then the model will fail with the error:
@@ -572,7 +1156,7 @@ for (fn in sens_idx) {
                          disable_outlier_filter = TRUE,
                          customOutputFolderSuffix = run_suffix,
                          # Extension OFF (surrogate-only estimate; see first run loop)
-                         useSamplingExtension = FALSE,
+                         useSamplingExtension = FALSE, countOnly = sim_count_only,
                          fill_plants=FALSE,
                          fill_animals=FALSE,
                          fit_params = c("amplitude", "meanlog", "sdlog"),
@@ -716,7 +1300,11 @@ for (fn in seq_along(files_full_sub)) {
       )
       
       # 2. Check and set the variable
-      if (search_term %in% true_full_terms) {
+      # Every scenario set samples the full baseline truth except the endemism /
+      # richness sets, whose scenario names start with "Endemism." / "Richness.".
+      # (The list above is no longer used for this test: it missed roachLike2,
+      # beetleLike3, ... which then inherited the previous file's value.)
+      if (!grepl("^(Endemism|Richness)\\.", scenarioFromOut)) {
         datasetType <- "trueFull"
         datasetlevel<-NULL
         
@@ -735,16 +1323,16 @@ for (fn in seq_along(files_full_sub)) {
              "Endemism" = {
                truthfile  <- "./5-SensitivityTesting/output/trueDatasets/endemismSamples.summary_20260625_082631.csv"
                truthInfo  <- read.csv(truthfile)
-               truth_row  <- truthInfo[truthInfo$scenario == datasetlevel, , drop = FALSE]
-               trueSpeciesRichness<-truth_row["n_species"]
+               truth_row  <- lookup_truth_row(truthInfo, datasetlevel)
+               trueSpeciesRichness <- true_richness_for_scenario(truth_row, datasetType, datasetlevel)
                
              },
              
              "Richness" = {
                truthfile  <- "./5-SensitivityTesting/output/trueDatasets/richnessSamples.summary_20260625_075324.csv"
                truthInfo  <- read.csv(truthfile)
-               truth_row  <- truthInfo[truthInfo$scenario == datasetlevel, , drop = FALSE]
-               trueSpeciesRichness<-truth_row["n_species"]
+               truth_row  <- lookup_truth_row(truthInfo, datasetlevel)
+               trueSpeciesRichness <- true_richness_for_scenario(truth_row, datasetType, datasetlevel)
              },
              
              "trueFull" = {
@@ -800,8 +1388,9 @@ for (fn in seq_along(files_full_sub)) {
   } # end set loop
 
   # --- Scrape the completeness-sweep runs for this dataset -------------------
-  # The sweep above filtered grid cells by TRUE completeness before modeling and
-  # wrote each run to a folder tagged with its floor (e.g. "..._comp_c07").
+  # The sweep above filtered grid cells by completeness (Chao1 by default, see
+  # sweep_completeness_source) before modeling and
+  # wrote each run to a folder tagged with its floor (e.g. "..._comp_e07").
   # Reconstruct that folder identity exactly as the sweep did, pull the model
   # results, and tag each row with the completeness floor plus the number of grid
   # cells before and after filtering.
@@ -809,14 +1398,17 @@ for (fn in seq_along(files_full_sub)) {
                              if (length(fnElem) == 7) fnElem[3] else fnElem[4],
                              "_", sample_file_token(files_full_sub[fn]), "_comp")
 
-  # TRUE per-cell completeness for this dataset; the full cell count is the
+  # Per-cell completeness for this dataset; the full cell count is the
   # pre-filter total, and each floor determines how many cells survive.
-  sc_cells_scrape <- compute_site_completeness(df, true_richness)
+  # Same function and source as the sweep, so the folder tags and the number of
+  # cells retained are reconstructed exactly.
+  sc_cells_scrape <- sweep_cell_completeness(df, true_richness, verbose = FALSE)
+  sweep_source_used <- attr(sc_cells_scrape, "completeness_source")
   n_cells_before  <- nrow(sc_cells_scrape)
 
   for (floor_c in completeness_floors) {
     # Same floor -> tag mapping as the sweep (0.7 -> "c07")
-    floor_tag   <- paste0("c", sub("\\.", "", format(floor_c, nsmall = 1)))
+    floor_tag   <- sweep_floor_tag(floor_c, sweep_source_used)
     comp_folder <- paste0(comp_base_folder, "_", floor_tag)
     # run_animal_model appended customOutputFolderSuffix ("_comp_{floor_tag}") to
     # the folder name, producing a double-tagged path: comp_c03_comp_c03.
@@ -825,13 +1417,19 @@ for (fn in seq_along(files_full_sub)) {
     # This dataset/floor combination may not have been run; skip quietly
     if (!dir.exists(comp_outdir)) next
 
+    # Cells this floor retains under the current settings (same rule as the
+    # sweep), and a check that the run was made from exactly those cells
+    keep_cells_scrape <- sweep_keep_cells(sc_cells_scrape, floor_c)
+    comp_input <- file.path(animal.dir, comp_folder, paste0(comp_folder, "_Data.csv"))
+    if (!sweep_input_is_current(comp_input, sweep_expected_rows(df, keep_cells_scrape), comp_folder)) next
+
     comp_gamma <- extract_gamma_file(comp_outdir)
     if (all(is.na(comp_gamma))) next
     comp_summary <- extract_dataset_summary_file(comp_outdir)
 
     # Cells retained at this floor (matches the sweep's keep_cells rule)
-    n_cells_after <- sum(!is.na(sc_cells_scrape$completeness) &
-                           sc_cells_scrape$completeness >= floor_c)
+    n_cells_after <- length(keep_cells_scrape)
+    # (completeness floor plus, under a Chao1 floor, the minimum-records requirement)
 
     list_idx <- list_idx + 1
     comparisonList[[list_idx]] <- bind_cols(
@@ -843,6 +1441,10 @@ for (fn in seq_along(files_full_sub)) {
       tibble(trueSpeciesRichness = trueSpeciesRichness),
       tibble(
         completeness_floor  = floor_c,
+        # "chao1" (estimated, as min_completeness would filter) or "true"
+        completeness_floor_source = sweep_source_used,
+        # Minimum records per cell applied with a Chao1 floor (NA: true floor)
+        completeness_floor_min_records = if (identical(sweep_source_used, "chao1")) sweep_min_records else NA_real_,
         n_grid_cells_before = n_cells_before,
         n_grid_cells_after  = n_cells_after
       ),
@@ -895,6 +1497,7 @@ comparison_listFull <- do.call(rbind, lapply(comparison_list_clean, function(x) 
     scenario = paste0(sc, "-", x$...1),
     test = x$...1,
     best_estimate = x$best_estimate,
+    surrogate_floored = get_col(x, "surrogate_floored"),
     lower_bound = x$lower_bound,
     upper_bound = x$upper_bound,
     param_names_fit = get_col(x, "param_names_fit"),
@@ -918,6 +1521,8 @@ comparison_listFull <- do.call(rbind, lapply(comparison_list_clean, function(x) 
     sampling_evenness = get_col(x, "sample_sampling_evenness"),
     min_completeness = get_col(x, "min_completeness"),
     completeness_floor = get_col(x, "completeness_floor"),
+    completeness_floor_source = get_col(x, "completeness_floor_source", NA_character_),
+    completeness_floor_min_records = get_col(x, "completeness_floor_min_records", NA_real_),
     n_grid_cells_before = get_col(x, "n_grid_cells_before"),
     n_grid_cells_after = get_col(x, "n_grid_cells_after"),
     
@@ -967,6 +1572,7 @@ comparison_df <- do.call(rbind, lapply(comparison_list_clean, function(x) {
     test = x$...1,
     scenario = coalesce(get_col(x, "sample_scenario"), get_col(x, "sample_original_scenario_name")),
     best_estimate = x$best_estimate,
+    surrogate_floored = get_col(x, "surrogate_floored"),
     trueSpeciesRichness = true_rich,
     stringsAsFactors = FALSE
   )

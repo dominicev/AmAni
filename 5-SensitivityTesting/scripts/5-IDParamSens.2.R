@@ -1326,6 +1326,7 @@ print(failure_summary)
 # not an organism, so they are kept as their own group.
 df_analysis[, organism_group := data.table::fcase(
   grepl("variedSiteEvenness", scenario), "variedSiteEvenness",
+  grepl("fewCellBlocks", scenario),      "fewCellBlocks",
   grepl("^blatt",  scenario),            "roach",
   grepl("^coleo",  scenario),            "beetle",
   grepl("^butter", scenario),            "butterfly",

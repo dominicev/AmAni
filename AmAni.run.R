@@ -1,3 +1,10 @@
+# TODO (check later): MINIMUM DEFORESTATION PATCH AREA. The code uses min_area_m2 = 5e6 (= 5 km^2) in
+#   3-ExtPredictor/scripts/utils/calcPatchStat.sub.R, 01_prep_deforestation.R and 02_run_deterministic.R, but
+#   the code comments used to say "5e6 is 50 km^2" (now corrected to 5 km^2), the manuscript Methods said 50 km^2
+#   (now 5 km^2 in V4/V5), 3-ExtPredictor/AGENTS.md still says "50 km^2 threshold" in two places, and the plot title
+#   in 3-ExtPredictor/scripts/03_assess_patches.R:558 says ">50 km²". Windows 1-2430 were run on a separate Ubuntu
+#   machine with an earlier code version. Smallest patch in the CSVs is ~4.98 km^2, consistent with 5 km^2, but
+#   confirm which threshold was intended and used for those windows (re-extract if 50 km^2 was intended).
 #run_animal_model notes based on simulation results
 # run_animal_model(folder_name,
 #                  data_file = sub("^.*?data/", "data/", full_path),
@@ -31,7 +38,7 @@
 ### 9. Add option to remove morphotypes
 ### 10. Cross-check mammal data against Tigga's recommendations
 ### 11. Incorporate senstivity and uncertainty results into the main figure
-### 12. Confirm outlier information for ants (ask Jerome, and compare w/ vs/ w/o morphotypes, and w/ vs/ w/out GBIF)
+
 ### 
 ###Things to do later:
 ### 1. New simulations for linear model

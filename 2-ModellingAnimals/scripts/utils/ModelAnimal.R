@@ -340,12 +340,28 @@ modelAnimal<-function(
         grid_sf <- rename_grid_id(endemismData)
 
         # Amazon boundary, used to clip the grid to cells inside the basin.
-        amazon_shp <- sf::st_read(
+        # Count-only runs (simulation study): the boundary and the clipped grid
+        # are the same for every run of a plant-data type, so they come from a
+        # cache (scripts/utils/plantSideCache.R) instead of being recomputed.
+        amazon_shp_file <- paste0(dirname(getwd()),
+                                  "/0-CuratingPlantData/data/amazon_shapefile/amazon_sensulatissimo_gmm_v1.shp")
+        use_clip_cache <- isTRUE(get0(".amani_countOnly", envir = .GlobalEnv, ifnotfound = FALSE)) &&
+          exists("get_amazon_clip_cache", mode = "function")
+        amazon_shp <- if (use_clip_cache) NULL else sf::st_read(
           paste0(dirname(getwd()),
                  "/0-CuratingPlantData/data/amazon_shapefile/amazon_sensulatissimo_gmm_v1.shp"),
           quiet = TRUE
         ) |> sf::st_transform(sf::st_crs(grid_sf))
-        grid_sf_clipped <- sf::st_intersection(grid_sf, amazon_shp)
+        if (use_clip_cache) {
+          clip_cache <- get_amazon_clip_cache(
+            grid_sf,
+            fill_plants = isTRUE(get0(".amani_fill_plants", envir = .GlobalEnv, ifnotfound = FALSE)),
+            dataDir     = paste0(dirname(getwd()), "/1-FilteringPlantData/output"),
+            shapefile   = amazon_shp_file
+          )
+          amazon_shp      <- clip_cache$amazon_shp
+          grid_sf_clipped <- clip_cache$grid_sf_clipped
+        } else grid_sf_clipped <- sf::st_intersection(grid_sf, amazon_shp)
 
         # Single-cell animal endemism per grid cell (identical to the calculator).
         animal_grid <<- rename_grid_id(animal_grid)
@@ -498,11 +514,31 @@ modelAnimal<-function(
       # Rows for already-filled species pass through unchanged; only the
       # unfilled (e.g. newly padded) species go through the filling algorithm.
       keep_rows   <- animal_grid[animal_grid[[pre_fill_species_col]] %in% already_filled, ]
-      tofill_rows <- animal_grid[animal_grid[[pre_fill_species_col]] %in% species_to_fill, ]
+      # The filling algorithm works on grid CELLS: it needs cell polygons to find
+      # neighbouring cells and to build hulls from cell corners. animal_grid holds
+      # one POINT per record, which left every cell without neighbours and
+      # scrambled the corner list, so species that reached the hull step errored
+      # and were silently dropped. Use the cell polygons for the filling step.
+      cell_match <- match(animal_grid$grid_id, grid_sf$grid_id)
+      if (anyNA(cell_match)) stop("Range filling: some animal grid_ids are not in grid_sf.")
+      animal_grid_cells <- sf::st_set_geometry(animal_grid, sf::st_geometry(grid_sf)[cell_match])
+      tofill_rows <- animal_grid_cells[animal_grid_cells[[pre_fill_species_col]] %in% species_to_fill, ]
 
       # Build covariates from the full grid so every cell is represented,
       # regardless of which species are being filled.
-      grid_covariates <- build_grid_cell_covariates(animal_grid, completeness = "compute")
+      # Elevation comes from the full-grid cache built in stage 1. The default path
+      # ("output/grid_elevation_cache.RData", relative to 2-ModellingAnimals/) is a
+      # cache written by whichever dataset ran first: it holds only that dataset's
+      # cells, so for any other dataset almost no cell had an elevation and nothing
+      # was filled.
+      elevation_cache_full <- paste0(dirname(getwd()),
+                                     "/1-FilteringPlantData/output/grid_elevation_cache.RData")
+      if (!file.exists(elevation_cache_full)) {
+        stop("Range filling needs the full-grid elevation cache: ", elevation_cache_full,
+             " (written by the plant range-filling step of stage 1).")
+      }
+      grid_covariates <- build_grid_cell_covariates(animal_grid_cells, completeness = "compute",
+                                                    elevation_cache_file = elevation_cache_full)
       n_species_to_fill <- length(species_to_fill)
       newly_filled <- fill_all_species_ranges(
         tofill_rows, grid_covariates$grid_unique_cells,
@@ -514,6 +550,30 @@ modelAnimal<-function(
       # (see fillingRanges.R); restore `Morphotype` so downstream code in
       # 02_animalAnalysis.R that still expects it keeps working.
       newly_filled <- newly_filled |> dplyr::mutate(Morphotype = scientificName)
+
+      # No species may be lost: a species the filling step returned nothing for
+      # keeps its observed cells.
+      lost_species <- setdiff(species_to_fill, unique(newly_filled$scientificName))
+      if (length(lost_species) > 0) {
+        warning("Range filling returned nothing for ", length(lost_species),
+                " species; their observed cells are kept unchanged.", call. = FALSE)
+        lost_rows <- tofill_rows[tofill_rows[[pre_fill_species_col]] %in% lost_species, ]
+        lost_rows <- lost_rows[!duplicated(data.frame(lost_rows[[pre_fill_species_col]], lost_rows$grid_id)), ]
+        lost_rows$scientificName <- lost_rows[[pre_fill_species_col]]
+        lost_rows$Morphotype     <- lost_rows[[pre_fill_species_col]]
+        lost_rows$is_observed    <- TRUE
+        lost_rows$source         <- "observed"
+        newly_filled <- dplyr::bind_rows(newly_filled, lost_rows)
+      }
+      message("  Range filling: ", sum(newly_filled$source == "filled"),
+              " species x cell combinations added for ",
+              length(unique(newly_filled$scientificName[newly_filled$source == "filled"])),
+              " of ", length(species_to_fill), " species.")
+
+      # The rest of the pipeline expects one POINT per row lying inside its cell,
+      # so go back from cell polygons to cell centroids.
+      newly_filled <- sf::st_set_geometry(
+        newly_filled, suppressWarnings(sf::st_centroid(sf::st_geometry(newly_filled))))
 
       # Combine untouched (already-filled) species with the freshly filled ones.
       animal_grid <<- dplyr::bind_rows(keep_rows, newly_filled)

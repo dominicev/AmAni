@@ -20,7 +20,7 @@ extract_patch_metrics <- function(
     raster_path,                 # SpatRaster: binary raster (1 = deforested, NA = background)
     seed = NULL,     # numeric or NULL: random seed for reproducibility (random method only)
     output_id = NULL,    # character or numeric: file naming prefix; defaults to seed if NULL
-    min_area_m2 = 5e6,         # numeric: minimum patch area to retain (5e6 is 50 km^2)
+    min_area_m2 = 5e6,         # numeric: minimum patch area to retain (5e6 m^2 is 5 km^2)
     win_nrow = 4000,           # numeric: the height of the window
     win_ncol = 4000,           # numeric: the width of the window
     out_dir = getwd(),          # character: directory where outputs will be written

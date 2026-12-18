@@ -676,7 +676,9 @@ highestR_comm <- rebuild_community(setDT(true_animal_occ_data), highest_R, "high
 highR_comm <- rebuild_community(true_animal_occ_data, high_R, "high")
 mediumR_comm <- rebuild_community(true_animal_occ_data, medium_R, "medium")
 lowR_comm <- rebuild_community(true_animal_occ_data, low_R, "low")
-veryLowR_comm<-rebuild_community(true_animal_occ_data, veryLow_R, "veryLow")
+# Label must be "very_low" to match the factor levels below (and the endemism
+# summary); "veryLow" here left this row's scenario as NA in the richness summary.
+veryLowR_comm<-rebuild_community(true_animal_occ_data, veryLow_R, "very_low")
 
 
 

@@ -37,10 +37,77 @@
   # takes seed = next_sim_seed() (see samplingFunctions.R). Run a section from
   # its start_seed_section() line to regenerate that section's samples exactly.
   # Replicate of the whole sample set. Seeds are fixed, so re-running this script
-  # unchanged regenerates IDENTICAL samples. Raise sim_replicate to draw a new,
+  # unchanged regenerates IDENTICAL samples. Add to sim_replicates to draw a new,
   # independent sample of every design (output files differ by timestamp).
-  sim_replicate <- 1L
-  sim_seed_base <- 4318L + 100000L * (sim_replicate - 1L)
+  #
+  # Replicates drawn by this script: sections 1-10 below run once per entry of
+  # sim_replicates, each time with its own seed base, giving one independent
+  # sample of every design per replicate.
+  # Why 4 (pilot of 2026-12-17: 5 independent draws of the 27 few-cell and
+  # roach-like designs, count-only animal model): the surrogate's signed
+  # proportional error differs between draws of the SAME design with an SD of
+  # 0.16 (fill_plants = TRUE; 0.08 unfilled), about as much as it differs between
+  # designs (SD 0.14; 0.11 unfilled). The reliability of a design's mean error is
+  # 0.46 / 0.63 / 0.72 / 0.78 / 0.81 for 1-5 replicates (filled; 0.67 / 0.80 /
+  # 0.86 / 0.89 / 0.91 unfilled), so the gain per extra replicate is small after 4.
+  # The designs with 300-2000 cells were not in the pilot.
+  # NOTE for the analysis: replicates of one design are NOT independent rows
+  # (same design, correlated errors); validation should hold out whole designs.
+  sim_replicates <- 1:4
+  # Replicates already in output_folder are skipped, so the script can be
+  # sourced again after an interruption without writing the same samples twice
+  # (see sim_replicate_n_drawn()). TRUE = draw them again regardless.
+  sim_redraw_existing <- FALSE
+  # Sections 1-5 (lowtoHighSpeciesSampling, lowtoHighSiteSampling,
+  # lowtoHighSiteEnd, lowtoHighSiteRichness, variedSiteClustering: 54 samples per
+  # replicate) are not run through the parameter grid of AmAni.testParamsSim.R
+  # (sim_test_pattern there), so they are skipped. TRUE = draw them as well.
+  # Every section restarts its own seed sequence, so skipping them does not
+  # change the samples of sections 6-10.
+  sim_draw_unused_sets <- FALSE
+  # Samples in one complete replicate (used in the messages below)
+  sim_samples_per_replicate <- if (sim_draw_unused_sets) 94L else 40L
+
+  #' Seed base of one replicate
+  #' @param replicate Integer replicate number (1, 2, ...).
+  #' @return Integer seed base; replicate r owns seeds base .. base + 99999.
+  sim_seed_base_for <- function(replicate) 4318L + 100000L * (as.integer(replicate) - 1L)
+
+  #' How many samples of a replicate are already in the output folder?
+  #'
+  #' Every set-level summary CSV written by output_sample_results() records the
+  #' seed of each sample. A sample belongs to replicate r if its seed lies in
+  #' that replicate's range (redraws made by AmAni.testParamsSim.R, which add
+  #' 20000 + attempt to the original seed, stay inside it).
+  #'
+  #' @param replicate Integer replicate number.
+  #' @param output_folder Folder the samples are written to.
+  #' @param ignore_pattern Set-level summary files to leave out (the sets of
+  #'   3-SimBioSampleScenarios.R use other seed bases).
+  #' @return Number of samples found, with attribute "files" naming the summary
+  #'   files that hold them.
+  sim_replicate_n_drawn <- function(replicate, output_folder,
+                                    ignore_pattern = "^vari(Endem|Rich)Sampling") {
+    seed_lo <- sim_seed_base_for(replicate)
+    seed_hi <- seed_lo + 99999L
+    # (no trailing slash: list.files() can return nothing for "folder/" on Windows)
+    summary_files <- list.files(sub("[/\\\\]+$", "", output_folder),
+                                pattern = "\\.summary_[0-9]{8}_[0-9]{6}\\.csv$",
+                                full.names = TRUE)
+    summary_files <- summary_files[!grepl(ignore_pattern, basename(summary_files))]
+    n_in_file <- vapply(summary_files, function(f) {
+      seeds <- tryCatch(utils::read.csv(f)$seed, error = function(e) NULL)
+      sum(seeds >= seed_lo & seeds <= seed_hi, na.rm = TRUE)
+    }, numeric(1))
+    n_drawn <- sum(n_in_file)
+    attr(n_drawn, "files") <- basename(summary_files[n_in_file > 0])
+    n_drawn
+  }
+
+  # Current replicate and its seed base. The loop over sim_replicates sets both;
+  # they are defined here so a single section can still be run by hand.
+  sim_replicate <- sim_replicates[1]
+  sim_seed_base <- sim_seed_base_for(sim_replicate)
   # The latent abundances belong to the truth, so their seed does not change
   # with sim_replicate.
   sim_abundance_seed <- 4318L
@@ -170,12 +237,32 @@ ggplot() +
 }
 
 
+# ===== One pass of sections 1-10 per replicate ====================================
+# Everything from here to the end of the script is inside this loop (closed after
+# section 10). To run one section by hand, set sim_replicate, run the line that
+# sets sim_seed_base, then run the section from its start_seed_section() line.
+for (sim_replicate in sim_replicates) {
+sim_seed_base <- sim_seed_base_for(sim_replicate)
+n_already_drawn <- sim_replicate_n_drawn(sim_replicate, output_folder)
+if (n_already_drawn > 0 && !sim_redraw_existing) {
+  message("Replicate ", sim_replicate, ": ", n_already_drawn, " samples with this replicate's seeds are ",
+          "already in ", output_folder, " - skipping it. A complete replicate is ", sim_samples_per_replicate, " samples ",
+          "(sim_draw_unused_sets = ", sim_draw_unused_sets, "); if this one is incomplete, delete its files (summaries: ",
+          paste(attr(n_already_drawn, "files"), collapse = ", "), ") and run again.")
+  next
+}
+message("===== Drawing replicate ", sim_replicate, " of ", length(sim_replicates),
+        " (seed base ", sim_seed_base, ") =====")
+
 #1. Assessing sampling of baseline data############################
 
 #First, we want to assess how the different sampling parameters affect the accuracy of the model. After that, we want to assess how a realistic but effective combination of sampling parameters perform on datasets with different biological features (endemism, richness, etc)
 #
 #In this section, we will create sample replicates of a baseline dataset: the full true occurence data
 #
+# Sections 1-5 are not used by the simulation batch: drawn only on request
+# (sim_draw_unused_sets). The block closes just before section 6.
+if (sim_draw_unused_sets) {
 ##Sampling scenarios 1: Low to high total sampling (% of species) training datasets#######
 start_seed_section(1, base = sim_seed_base)
 
@@ -396,6 +483,10 @@ results <- output_sample_results(
   output_prefix    = "variedSiteClustering"
 )
 
+
+} else {
+  message("Sections 1-5 skipped (sim_draw_unused_sets = FALSE): their sets are not used by the simulation batch.")
+}  # end if (sim_draw_unused_sets): sections 1-5
 
 ##Sampling scenarios 6: Sampling evenness by site in training datasets#######
 start_seed_section(6, base = sim_seed_base)
@@ -766,6 +857,94 @@ results <- output_sample_results(
   true_occ_data    = true_animal_occ_data,
   output_folder    = output_folder,
   output_prefix    = "butterflyLike4"
+)
+
+
+##Sampling scenarios 10: blocked few-cell designs based on the empirical runs#######
+# Most empirical AmAni runs use few cells: 26 of 30 organisms have fewer than 50
+# cells after filtering (10th percentile 7, median 17, 75th percentile 23; from
+# the sampling-extension reports of 2026-12). The organism-like scenarios above
+# use 20 cells at the fewest, so this section adds a 4 x 6 block in that region:
+# every n_sites level is crossed with every completeness profile, and site
+# clustering (medium / high) alternates in a checkerboard, so each level occurs
+# equally often per n_sites level and per profile. Unclustered and weakly clustered
+# few-cell samples were tried and dropped: their cells share almost no species
+# (Chao2 completeness 0.01-0.10, against 0.25-0.85 in the empirical few-cell runs).
+#   n_sites: 5, 10, 20, 40
+#   completeness profile (prop_species = upper end of the per-cell target):
+#     a  0.90, even     per-cell mean ~0.90, little spread
+#                       (empirical: squamata, frogs, mammals 0.88-0.90)
+#     b  0.90, low      per-cell mean ~0.68
+#                       (empirical: odonata, termites, cockroaches 0.67-0.70)
+#     c  0.70, low      per-cell mean ~0.53
+#                       (empirical: hemiptera, moths, hymenoptera 0.51-0.57)
+#     d  0.50, veryLow  per-cell mean ~0.28, wide spread
+#                       (empirical: other_hymenoptera 0.32, spread 0.59)
+#     e  0.25, low      per-cell mean ~0.19
+#     f  0.10, low      per-cell mean ~0.08
+#   Profiles e and f cover hyperdiverse groups (other Hymenoptera, Diptera,
+#   beetles) whose true completeness is probably far below the Chao1 figure.
+#   Chao1 saturates at low completeness: in these simulations a true per-cell
+#   completeness of 0.08-0.20 still reads as 0.25-0.33, so an empirical Chao1
+#   value near 0.3 is compatible with any of d, e or f.
+start_seed_section(10, base = sim_seed_base)
+
+block_n_sites    <- c(5, 10, 20, 40)
+block_profiles   <- data.frame(profile           = c("a", "b", "c", "d", "e", "f"),
+                               prop_species      = c(0.90, 0.90, 0.70, 0.50, 0.25, 0.10),
+                               sampling_evenness = c("even", "low", "low", "veryLow", "low", "low"),
+                               stringsAsFactors  = FALSE)
+block_clustering <- c("medium", "high")
+
+block_design <- expand.grid(site_level    = seq_along(block_n_sites),
+                            profile_level = seq_len(nrow(block_profiles)))
+block_design$n_sites           <- block_n_sites[block_design$site_level]
+block_design$profile           <- block_profiles$profile[block_design$profile_level]
+block_design$prop_species      <- block_profiles$prop_species[block_design$profile_level]
+block_design$sampling_evenness <- block_profiles$sampling_evenness[block_design$profile_level]
+# Checkerboard over the n_sites x profile grid
+block_design$clustering <- block_clustering[
+  (block_design$site_level + block_design$profile_level - 2) %% length(block_clustering) + 1
+]
+# Scenario names must not contain "_" or "." (file names are parsed on them)
+block_design$scenario <- sprintf("n%02d%s", block_design$n_sites, block_design$profile)
+# Balance check: every clustering level equally often per n_sites level and per profile
+stopifnot(length(unique(as.vector(table(block_design$n_sites, block_design$clustering)))) == 1,
+          length(unique(as.vector(table(block_design$profile, block_design$clustering)))) == 1,
+          !anyDuplicated(block_design$scenario))
+print(block_design[, c("scenario", "n_sites", "prop_species", "sampling_evenness", "clustering")])
+
+sampling_results <- list()
+for (i in seq_len(nrow(block_design))) {
+  result <- sample_Sites(
+    true_animal_occ_data,
+    prop_species = block_design$prop_species[i],
+    prop_sites = 1,
+    n_sites = block_design$n_sites[i],
+    endemicity_sites = NULL,
+    richness_sites = NULL,
+    clustering = if (block_design$clustering[i] == "none") NULL else block_design$clustering[i],
+    animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col,
+    sampling_evenness = block_design$sampling_evenness[i]
+  )
+  sampling_results[[block_design$scenario[i]]] <- result
+}
+
+####Combine results, summarize, and export
+results <- output_sample_results(
+  sampling_results = sampling_results,
+  scenario_levels  = block_design$scenario,
+  sampling_levels   = block_design$scenario,
+  true_occ_data    = true_animal_occ_data,
+  output_folder    = output_folder,
+  output_prefix    = "fewCellBlocks")
+
+message("===== Replicate ", sim_replicate, " done =====")
+}  # end for (sim_replicate in sim_replicates)
+
+message("Sample generation finished. Replicates requested: ", paste(sim_replicates, collapse = ", "),
+        ". Samples now in ", output_folder, " per replicate: ",
+        paste(vapply(sim_replicates, function(r) sim_replicate_n_drawn(r, output_folder), numeric(1)), collapse = ", ")
 )
 
 

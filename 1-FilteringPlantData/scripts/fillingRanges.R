@@ -59,6 +59,16 @@ get_grid_elevation <- function(grid_unique_cells,
     if (verbose) cat("Loading cached elevation from", cache_file, "\n")
     elevation_lookup <- NULL
     load(cache_file)  # restores `elevation_lookup`
+    # A cache is only useful if it covers the cells being asked about. Cells
+    # without an elevation can never be filled into, so say so instead of
+    # returning a partial lookup silently.
+    missing_cells <- setdiff(grid_unique_cells$grid_id, elevation_lookup$grid_id)
+    if (length(missing_cells) > 0) {
+      warning("Elevation cache '", cache_file, "' has no entry for ", length(missing_cells),
+              " of ", nrow(grid_unique_cells), " requested grid cells; ranges cannot be ",
+              "filled into those cells. Use the full-grid cache or rebuild it with force = TRUE.",
+              call. = FALSE)
+    }
     return(elevation_lookup)
   }
 
