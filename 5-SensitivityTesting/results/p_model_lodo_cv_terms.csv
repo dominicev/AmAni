@@ -1,0 +1,15 @@
+"fill_plants","term","folds_selected","n_folds","in_final_model"
+"FALSE","comp_median",51,51,TRUE
+"FALSE","comp_spread",51,51,TRUE
+"FALSE","n_grid_cells",51,51,TRUE
+"FALSE","sample_mean_range_size",51,51,TRUE
+"FALSE","chao2_completeness",39,51,TRUE
+"FALSE","delta_meanlog",3,51,FALSE
+"FALSE","ratio_sdlog",3,51,FALSE
+"TRUE","comp_median",51,51,TRUE
+"TRUE","comp_spread",51,51,TRUE
+"TRUE","n_grid_cells",51,51,TRUE
+"TRUE","sample_mean_range_size",51,51,TRUE
+"TRUE","delta_meanlog",2,51,FALSE
+"TRUE","chao2_completeness",1,51,FALSE
+"TRUE","comp_sd",1,51,FALSE

@@ -6,6 +6,7 @@
 #   04_runBirdTests.R       runs every test in the design table
 #   05_compareBirdTests.R   -> output/bird_test_results.csv / .pdf
 #   06_analyseBirdTestAccuracy.R  accuracy vs dataset characteristics -> output/accuracy/
+#   07_plotSignificantEffects.R   figure of the significant effects (step 5 style)
 #
 # Each step skips work that is already done (finished runs), so this can be
 # re-run after an interruption. Settings live at the top of each script.
@@ -22,7 +23,8 @@ gt_scripts_dir <- local({
 })
 
 for (s in c("01_runBirdGroups.R", "02_compareBirdGamma.R", "03_buildBirdTestInputs.R",
-            "04_runBirdTests.R", "05_compareBirdTests.R", "06_analyseBirdTestAccuracy.R")) {
+            "04_runBirdTests.R", "05_compareBirdTests.R", "06_analyseBirdTestAccuracy.R",
+            "07_plotSignificantEffects.R")) {
   message("\n######## ", s, " ########")
   # Each step finds utils/ from --file= or the RStudio editor, which both point
   # at this folder when 00_runAll.R is the script being run.

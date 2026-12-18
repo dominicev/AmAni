@@ -87,6 +87,10 @@ are treated as perfectly known. Results go to `output/accuracy/`.
   - regression trees showing which conditions give good or bad estimates
   - figures (PDF, plus PNGs in `output/accuracy/plots/`)
 
+`07_plotSignificantEffects.R` draws one figure of the significant effects
+(p < 0.05 in the multivariable model) in the style of the step 5 combined
+figure: `output/accuracy/bird_significant_effects.png`, `.pdf` and `.svg`.
+
 The tests share inputs and cells, so they are not independent: treat p-values
 as descriptive.
 
