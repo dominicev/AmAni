@@ -15,6 +15,22 @@
 #   results/p_lm_all.csv, p_sig_counts.csv
 #   results/p_interaction_results.csv
 #
+# DESIGN UPDATE (2026-12-18 simulation round) — what changed upstream and how
+# this script follows it:
+#   • comp_* are now ESTIMATED (per-cell Chao1, as the animal model computes
+#     them) for abundance-based samples; the truth-based versions are comp_*_true.
+#   • chao2_completeness (regional completeness the animal model estimates on
+#     real data) REPLACES prop_species (a sampler setting with no real-data
+#     counterpart) as the regional-completeness moderator, and comp_median
+#     REPLACES comp_mean — mirroring Script 7 (H1 = fill_plants x chao2_completeness).
+#   • n_grid_cells, sample_numberStartSites and trueSpeciesRichness are
+#     log-transformed in Script 5; trueSpeciesRichness now varies (richness /
+#     endemism truth organisms), so it is no longer a single scaling constant.
+#   • filter_plant_completeness was dropped from the tests (cannot change the
+#     estimate); H3 is retired.
+#   • completeness_floor rows are the Chao1 completeness sweep (0.3-0.9).
+#   Set `df_analysis_file` before sourcing to run on a different analysis table.
+#
 # OUTPUTS
 #   results/p_conditional_screen.csv   — pairwise interaction screen table
 #   results/p_conditional_summary.csv  — significant conditional effects (FDR-corrected)
@@ -59,7 +75,26 @@
   dir.create(plot_folder, showWarnings = FALSE, recursive = TRUE)
 
   # Load exports from Script 5
-  df_analysis        <- fread(file.path(results_folder, "p_df_analysis.csv"))
+  if (!exists("df_analysis_file")) {
+    df_analysis_file <- file.path(results_folder, "p_df_analysis.csv")
+  }
+  df_analysis        <- fread(df_analysis_file, na.strings = c("", "NA"))
+  # Schema check: these columns only exist in the 2026-12-18 export of Script 5.
+  # An older p_df_analysis.csv lacks them and every chao2 / comp_median pair
+  # would silently drop out of the screen.
+  required_cols <- c("chao2_completeness", "comp_median", "prop_species_total",
+                     "fill_plants", "abs_prop_error", "bias_prop")
+  missing_cols  <- setdiff(required_cols, names(df_analysis))
+  if (length(missing_cols)) {
+    stop(df_analysis_file, " is missing ", paste(missing_cols, collapse = ", "),
+         ". It predates the 2026-12-18 design; re-run 5-IDParamSens.2.R first.")
+  }
+  # fread may read TRUE/FALSE as logical; the balancing code compares strings.
+  for (v in intersect(c("fill_plants", "fill_animals"), names(df_analysis))) {
+    df_analysis[[v]] <- as.character(as.logical(df_analysis[[v]]))
+  }
+  message("Loaded ", nrow(df_analysis), " rows x ", ncol(df_analysis),
+          " columns from ", df_analysis_file)
   vi_magn            <- read.csv(file.path(results_folder, "p_vi_magn.csv"))
   vi_prop            <- read.csv(file.path(results_folder, "p_vi_prop.csv"))
   lm_all             <- read.csv(file.path(results_folder, "p_lm_all.csv"))
@@ -81,8 +116,11 @@
     "clustering_label"          # spatial clustering of start sites (4 levels)
   )
   sampling_ivs_cont <- c(
-    "n_grid_cells", "sample_numberStartSites",
-    "comp_mean", "comp_sd", "comp_spread", "sampling_evenness",
+    "n_grid_cells", "sample_numberStartSites",          # both log-scale
+    "comp_median", "comp_mean", "comp_sd", "comp_spread", "sampling_evenness",
+    "chao2_completeness",                               # estimated regional completeness
+    "prop_species_total",                               # known share of true community (sim-only)
+    "trueSpeciesRichness",                              # log; varies in the new design
     "n_species", "total_observations",
     "cellsPerSpp", "SppPerStartCell", "prop_species", "sample_diffusion",
     # range-size structure of the sample
@@ -101,6 +139,8 @@
   #   • n_grid_cells_before/after, min_completeness — only populated for the
   #     filter experiments (>75% NA), so they enter conditional models unevenly;
   #     revisit per-experiment if needed.
+  #   • comp_*_true, chao2_S_obs/Q1/Q2 — diagnostics of the estimated
+  #     completeness (as in Script 7), not moderators.
   # NOTE: sample_diffusion is retained but is NA for ~37% of rows; models using
   #   it will drop those rows, so interpret its interactions on the reduced set.
 
@@ -121,18 +161,17 @@
   sampling_ivs_cont <- Filter(has_variance, sampling_ivs_cont)
   sampling_ivs      <- c(sampling_ivs_cat, sampling_ivs_cont)
 
-  # trueSpeciesRichness is NOT a moderator (it is constant in this design), but
-  # it is the scaling constant that converts the proportional DVs back to real
-  # units (species counts): e.g. abs_prop_error * true_richness ≈ absolute error
-  # in number of species. Keep it available for reporting/back-transformation.
+  # trueSpeciesRichness converts the proportional DVs back to species counts:
+  # abs_prop_error * exp(trueSpeciesRichness) = absolute error in species.
+  # Script 5 stores it on the LOG scale, and in the 2026-12-18 design it varies
+  # (richness / endemism truth organisms), so scale per row, not by a constant.
   if ("trueSpeciesRichness" %in% names(df_analysis)) {
-    true_richness <- unique(df_analysis$trueSpeciesRichness)
+    true_richness <- sort(unique(exp(df_analysis$trueSpeciesRichness)))
     if (length(true_richness) > 1) {
-      # Design changed to vary richness: keep the per-row column for scaling.
-      message("trueSpeciesRichness varies (", length(true_richness),
-              " values); scale per-row rather than by a single constant.")
+      message("trueSpeciesRichness varies (", length(true_richness), " values: ",
+              paste(round(true_richness), collapse = ", "), " species); scale per row.")
     } else {
-      message("trueSpeciesRichness (scaling constant) = ", round(true_richness, 3))
+      message("trueSpeciesRichness (scaling constant) = ", round(true_richness), " species")
     }
   }
 
@@ -183,12 +222,29 @@
     pls_cluster = list(vars = c("sample_diffusion", "sample_numberStartSites",
                                 "SppPerStartCell"),
                        keep = 1, role = "sampling"),
-    pls_comp    = list(vars = c("comp_mean", "comp_sd", "comp_spread",
-                                "prop_species", "sampling_evenness"),
+    pls_comp    = list(vars = c("comp_median", "comp_sd", "comp_spread",
+                                "chao2_completeness", "sampling_evenness"),
                        keep = 2, role = "sampling"),
     pls_extent  = list(vars = c("n_grid_cells", "n_species", "total_observations"),
                        keep = 1, role = "sampling")
   )
+
+  # Keep only group members that exist and vary in this export (e.g. the floor
+  # columns are constant if the completeness sweep is absent); skip groups left
+  # with fewer variables than needed or with too few complete rows.
+  for (g in names(pls_groups)) {
+    grp      <- pls_groups[[g]]
+    grp$vars <- Filter(has_variance, grp$vars)
+    n_cc     <- sum(stats::complete.cases(
+      as.data.frame(df_analysis)[, c(grp$vars, pls_target), drop = FALSE]))
+    if (length(grp$vars) < max(2, grp$keep) || n_cc < 20) {
+      message("  [", g, "] skipped (", length(grp$vars), " usable vars, ",
+              n_cc, " complete rows)")
+      pls_groups[[g]] <- NULL
+    } else {
+      pls_groups[[g]] <- grp
+    }
+  }
 
   # Cross-fitted PLS scores: k-fold OOF scores, sign-aligned to a full-data
   # reference projection, oriented positively toward the target for readability.
@@ -283,28 +339,45 @@
 #                                    inestimable (aliased; 6 NA pairs earlier).
 #   • n_cells_filtered             — redundant with completeness_floor.
 #   • n_species / total_observations / cellsPerSpp / SppPerStartCell /
-#     sample_numberStartSites      — collinear (r > 0.8) with n_grid_cells (rep).
+#     sample_numberStartSites /
+#     prop_species_total           — collinear (r > 0.8) with n_grid_cells (rep);
+#                                    prop_species_total also needs the truth.
 #   • sample_median/sd_range_size  — collinear with sample_mean_range_size (rep).
 #   • comp_sd / sampling_evenness /
 #     sample_diffusion             — collinear with comp_spread (rep).
+#   • prop_species / comp_mean     — superseded (2026-12-18) by chao2_completeness /
+#                                    comp_median, the observable versions (Script 7).
+#   • trueSpeciesRichness          — truth-only; not a usable moderator for real data.
 #   • delta_meanlog / clustering_label — no screen signal; dropped to limit tests.
 {
+  # Note: chao2_completeness ~ sample_mean_range_size reached r ~ 0.7 in the
+  # 2026-12-18 round — below the 0.8 cut, but read those two pairs together.
   treatment_ivs <- c(
-    "fill_plants",         # H1 focal
+    "fill_plants",         # H1 / H2 focal
     "fill_animals",        # H4 (null) focal
     "fit_params",          # fitting parameterisation
-    "completeness_floor"   # floor-experiment knob (continuous)
+    "completeness_floor"   # Chao1 completeness-floor sweep (continuous)
   )
   sampling_ivs_cat  <- character(0)                # clustering_label dropped
   sampling_ivs_cont <- c(
-    "prop_species",            # species representation (strong, distinct)
-    "comp_mean",               # mean site completeness (H1/H4)
+    "chao2_completeness",      # estimated regional completeness (H1; replaces prop_species)
+    "comp_median",             # median per-cell Chao1 completeness (H4; replaces comp_mean)
     "comp_spread",             # completeness heterogeneity / evenness cluster rep
-    "n_grid_cells",            # sampling extent / intensity cluster rep (H2)
+    "n_grid_cells",            # log sampling extent / intensity cluster rep (H2)
     "sample_mean_range_size",  # range-size cluster rep
     "ratio_sdlog"              # range-shape parameter (independent; earlier hit)
   )
-  sampling_ivs <- c(sampling_ivs_cat, sampling_ivs_cont)
+
+  # Guard: drop any member that is absent or constant in this export.
+  dropped_final <- setdiff(c(treatment_ivs, sampling_ivs_cont),
+                           Filter(has_variance, c(treatment_ivs, sampling_ivs_cont)))
+  if (length(dropped_final)) {
+    message("Final set: dropped (missing or no variance): ",
+            paste(dropped_final, collapse = ", "))
+  }
+  treatment_ivs     <- Filter(has_variance, treatment_ivs)
+  sampling_ivs_cont <- Filter(has_variance, sampling_ivs_cont)
+  sampling_ivs      <- c(sampling_ivs_cat, sampling_ivs_cont)
 
   message("Final screen set: ", length(treatment_ivs), " treatments x ",
           length(sampling_ivs), " sampling IVs x 2 DVs = ",
@@ -451,18 +524,27 @@
   #     "steepen"   = treatment makes the slope more negative;
   #     "none"      = no expected difference.
   #   status = pre-registration standing after the preliminary look.
+  # 2026-12-18 UPDATE. The observations above come from the August 2026 round.
+  # For the new round the hypotheses are carried over onto the observable
+  # moderators used by Script 7:
+  #   H1  prop_species -> chao2_completeness (Script 7 fits H1 on it). This is a
+  #       TRANSFER, not a replication: chao2 correlates only r ~ 0.2 with
+  #       prop_species, so H1 is effectively a new test on the new data.
+  #   H4  comp_mean -> comp_median (r ~ 0.99; comp_* now Chao1-estimated).
+  #   H3  RETIRED: filter_plant_completeness was dropped from the tests.
+  #   n_grid_cells is now log(n_grid_cells); H2's direction is unaffected.
   hypotheses <- tibble::tribble(
-    ~id,   ~treatment_iv,               ~sampling_iv,   ~dv,               ~direction,   ~prior,      ~status,
-    "H1",  "fill_plants",               "prop_species", "abs_prop_error",  "attenuate",  "strong",    "restated",
-    "H2",  "fill_plants",               "n_grid_cells", "abs_prop_error",  "steepen",    "moderate",  "reframed",
-    "H3",  "filter_plant_completeness", "comp_spread",  "abs_prop_error",  "steepen",    "weak",      "downgraded",
-    "H4",  "fill_animals",              "comp_mean",    "abs_prop_error",  "none",       "weak",      "null"
+    ~id,   ~treatment_iv,               ~sampling_iv,         ~dv,               ~direction,   ~prior,      ~status,
+    "H1",  "fill_plants",               "chao2_completeness", "abs_prop_error",  "attenuate",  "moderate",  "transferred",
+    "H2",  "fill_plants",               "n_grid_cells",       "abs_prop_error",  "steepen",    "moderate",  "reframed",
+    "H3",  "filter_plant_completeness", "comp_spread",        "abs_prop_error",  "steepen",    "weak",      "retired",
+    "H4",  "fill_animals",              "comp_median",        "abs_prop_error",  "none",       "weak",      "null"
   )
 
-  # DATA-QUALITY items to resolve before Section 4:
-  #   • fill_interaction has 84 rows with an empty ("") level.
-  #   • filter_plant_completeness levels 0.5/0.75/0.9 show identical within-group
-  #     correlations — check for duplicated or collinear rows.
+  # Testable on this export: not retired and both IVs in the final screen set.
+  hypotheses$testable <- hypotheses$status != "retired" &
+    hypotheses$treatment_iv %in% treatment_ivs &
+    hypotheses$sampling_iv %in% sampling_ivs
   hypotheses
 }
 
@@ -503,6 +585,9 @@
     fit_params                = "amplitude, meanlog, sdlog",
     completeness_floor        = NA
   )
+  # Axes absent from this export cannot be pinned; remove them so they don't
+  # empty the balanced subset.
+  new_param_baseline <- new_param_baseline[names(new_param_baseline) %in% names(scr)]
 
   # balance_for_focal(): like Script 5's balance_focal for the standard OFAT
   # axes, with a special case for the completeness-floor experiment. That
@@ -651,8 +736,10 @@
       by = c("treatment_iv", "sampling_iv", "dv")
     )
 
-  message("Screened ", nrow(screen_results), " estimable pairs of ",
-          nrow(grid_c), " requested.")
+  # A pair can be fitted yet have an aliased interaction (NA p), e.g. when the
+  # treatment levels give identical estimates (fit_params in the 2026-12-18 round).
+  message("Screened ", nrow(screen_results), " of ", nrow(grid_c), " requested pairs; ",
+          sum(!is.na(screen_results$p_raw)), " with an estimable interaction.")
   screen_results |> dplyr::arrange(dplyr::desc(partial_eta_sq)) |> head(10)
 }
 
@@ -665,13 +752,19 @@
       noteworthy = !is.na(p_fdr) & p_fdr < 0.10
     )
 
-  # Tag pairs that were NOT pre-registered in Section 2 as exploratory. A pair
-  # matches a hypothesis if its (treatment_iv, sampling_iv) appears in the table.
-  hyp_pairs <- paste(hypotheses$treatment_iv, hypotheses$sampling_iv, sep = " x ")
+  # Tag pairs that were NOT pre-registered in Section 2 as exploratory. A row
+  # matches a hypothesis only if its (treatment_iv, sampling_iv) AND its dv are
+  # the hypothesis's: the same pair on the other DV was not pre-registered, so it
+  # is exploratory and gets its formal test in 4b. (Matching on the pair alone
+  # labelled e.g. fill_plants x n_grid_cells -> bias_prop "confirmatory", so
+  # neither 4a, which tests the stated DV, nor 4b tested it.)
+  hyp_keys <- paste(hypotheses$treatment_iv[hypotheses$testable],
+                    hypotheses$sampling_iv[hypotheses$testable],
+                    hypotheses$dv[hypotheses$testable], sep = " x ")
   screen_results <- screen_results |>
     dplyr::mutate(
       pair          = paste(treatment_iv, sampling_iv, sep = " x "),
-      preregistered = pair %in% hyp_pairs,
+      preregistered = paste(pair, dv, sep = " x ") %in% hyp_keys,
       finding = dplyr::case_when(
         !noteworthy                ~ "ns",
         noteworthy & preregistered ~ "confirmatory",
@@ -731,25 +824,26 @@
 
 # =============================================================================
 # SECTION 4: FORMAL HYPOTHESIS TESTS ----
-
-# One subsection per interaction that the Section 3 screen actually flagged as
-# worth a formal look. The screen (48-pair BH-FDR family) returned exactly ONE
-# pair surviving correction — fill_plants × prop_species on abs_prop_error, the
-# preregistered H1 — plus one non-surviving-but-suggestive candidate,
-# fill_plants × sample_mean_range_size. Everything else in the family was null
-# (p_fdr ≈ 1), including the other Section 2 hypotheses:
-#   • H2 fill_plants × n_grid_cells   → partial eta-sq 0.015-0.037, p_fdr ≈ 0.80-1
-#   • H3 filter_plant_completeness    → inestimable/aliased (dropped from screen)
-#   • H4 fill_animals × comp_mean     → partial eta-sq 0.005, p_fdr = 1 (null holds)
-# Those are therefore reported as NOT tested further here (their formal result is
-# the screen row); we do not manufacture confirmatory tests for null pairs.
 #
-# Structure per interaction:
+# One formal model per interaction the Section 3 screen flags. WHICH pairs are
+# tested is read from the screen (nothing hard-coded to a past round), so this
+# section follows whatever the current simulation round shows:
+#   • confirmatory — a testable Section 2 hypothesis whose screen row survives
+#                    BH-FDR < 0.10 on its stated DV.
+#   • exploratory  — a non-preregistered pair surviving BH-FDR < 0.10 (any DV).
+#   • suggestive   — only if no exploratory pair survives: the strongest
+#                    nominally significant (p_raw < 0.05) non-surviving,
+#                    non-preregistered pair, so the record shows the next
+#                    candidate. It does NOT survive FDR; do not treat as an effect.
+# Testable hypotheses that do not survive are reported as nulls from their
+# screen rows (4c); we do not manufacture confirmatory tests for null pairs.
+#
+# Structure per interaction (run_formal_test):
 #   i.   Balance the dataset (balance_for_focal, Section 3a).
-#   ii.  Fit the interaction model.
-#   iii. Report: interaction coefficient + 95% CI, Type III partial eta-sq, p.
-#   iv.  Visualize (saved to plot_folder).
-#   v.   Plain-language interpretation.
+#   ii.  Fit Y ~ treatment * sampling.
+#   iii. Report: interaction coefficient + 95% CI (single-df terms only),
+#        Type III partial eta-sq, p.
+#   iv.  Within-level slopes (direction of the moderation) + plot.
 
 ## 4-setup. Shared helpers + results collector ----
 {
@@ -760,154 +854,216 @@
     ss_term / (ss_term + ss_res)
   }
 
-  # Pull the screen's FDR verdict for a pair/DV so each formal test can state
-  # whether it survived multiplicity correction (single source of truth).
+  screen_df <- as.data.frame(screen_results)
+
+  # Pull the screen's FDR verdict for a pair/DV (single source of truth).
   screen_lookup <- function(treat, samp, dv) {
-    screen_results |>
-      dplyr::filter(treatment_iv == treat, sampling_iv == samp, dv == !!dv) |>
-      dplyr::select(partial_eta_sq, p_raw, p_fdr, noteworthy, finding)
+    screen_df[screen_df$treatment_iv == treat & screen_df$sampling_iv == samp &
+                screen_df$dv == dv,
+              c("treatment_iv", "sampling_iv", "dv", "n", "partial_eta_sq",
+                "p_raw", "p_fdr", "noteworthy", "finding"), drop = FALSE]
+  }
+
+  #' Fit, report and plot one treatment x sampling interaction
+  #'
+  #' Balances the data for the focal treatment, fits Y ~ treatment * sampling,
+  #' and reports the interaction (Type III partial eta-sq, p; coefficient and
+  #' 95% CI when the interaction has one df) plus the sampling -> DV slope
+  #' within each treatment level.
+  #'
+  #' @param treatment_iv Character. Treatment IV (categorical or numeric).
+  #' @param sampling_iv Character. Continuous sampling IV.
+  #' @param dv Character. Outcome column.
+  #' @param hypothesis Character. Label (e.g. "H1", "exploratory").
+  #' @param finding Character. "confirmatory", "exploratory" or "suggestive".
+  #' @param data data.frame to balance and model (default scr).
+  #' @param verbose Logical. Print results and plot. Default TRUE.
+  #' @return One-row data.frame (inputs + results), or NULL if not estimable.
+  run_formal_test <- function(treatment_iv, sampling_iv, dv, hypothesis, finding,
+                              data = scr, verbose = TRUE) {
+    bd <- balance_for_focal(data, treatment_iv)
+    dd <- bd[stats::complete.cases(bd[, c(treatment_iv, sampling_iv, dv)]),
+             c(treatment_iv, sampling_iv, dv), drop = FALSE]
+    names(dd) <- c("treat", "samp", "Y")
+
+    # Categorical treatment: baseline level first, so the coefficient reads
+    # "level vs baseline".
+    if (!is.numeric(dd$treat)) {
+      dd <- dd[as.character(dd$treat) != "", , drop = FALSE]
+      lev      <- sort(unique(as.character(dd$treat)))
+      base_lev <- new_param_baseline[[treatment_iv]]
+      if (!is.null(base_lev) && !is.na(base_lev) && base_lev %in% lev) {
+        lev <- c(base_lev, setdiff(lev, base_lev))
+      }
+      dd$treat <- factor(as.character(dd$treat), levels = lev)
+    }
+    if (nrow(dd) < 20 || length(unique(dd$treat)) < 2) {
+      message("  ", hypothesis, " ", treatment_iv, " x ", sampling_iv, " -> ", dv,
+              ": not estimable (n = ", nrow(dd), ")")
+      return(NULL)
+    }
+
+    # ii. Interaction model
+    m <- lm(Y ~ treat * samp, data = dd)
+    a <- tryCatch(car::Anova(m, type = 3), error = function(e) NULL)
+    if (is.null(a) || !"treat:samp" %in% rownames(a)) {
+      message("  ", hypothesis, " ", treatment_iv, " x ", sampling_iv, " -> ", dv,
+              ": interaction aliased / inestimable")
+      return(NULL)
+    }
+
+    # iii. Effect size; beta + CI only when the interaction is a single df.
+    int_coefs <- grep(":samp$", names(stats::coef(m)), value = TRUE)
+    int_coefs <- int_coefs[!is.na(stats::coef(m)[int_coefs])]
+    if (length(int_coefs) == 1) {
+      beta <- unname(stats::coef(m)[int_coefs])
+      ci   <- unname(stats::confint(m)[int_coefs, ])
+    } else {
+      beta <- NA_real_
+      ci   <- c(NA_real_, NA_real_)
+    }
+    eta <- partial_eta_typeIII(a, "treat:samp")
+    p   <- a["treat:samp", "Pr(>F)"]
+
+    # iv. Within-level slopes. Numeric treatments with many values are binned
+    # into terciles for display only (the model above uses them continuously).
+    dd$level <- if (is.factor(dd$treat)) dd$treat else
+      if (length(unique(dd$treat)) <= 6) factor(dd$treat) else
+        cut(dd$treat, 3, dig.lab = 3)
+    slopes <- do.call(rbind, lapply(split(dd, dd$level, drop = TRUE), function(s) {
+      if (nrow(s) < 5 || length(unique(s$samp)) < 2) return(NULL)
+      data.frame(level = as.character(s$level[1]), n = nrow(s),
+                 slope = unname(stats::coef(stats::lm(Y ~ samp, data = s))[2]),
+                 r = stats::cor(s$samp, s$Y), stringsAsFactors = FALSE)
+    }))
+
+    # Direction summary: reference level vs the level whose slope differs most.
+    direction <- NA_character_
+    if (!is.null(slopes) && nrow(slopes) >= 2) {
+      ref <- slopes[1, ]
+      alt <- slopes[-1, ][which.max(abs(slopes$slope[-1] - ref$slope)), ]
+      direction <- paste0(
+        sampling_iv, " -> ", dv, " slope ", signif(ref$slope, 3), " at ",
+        treatment_iv, " = ", ref$level, " vs ", signif(alt$slope, 3), " at ",
+        alt$level, " (", if (abs(alt$slope) < abs(ref$slope)) "flattened" else
+          "steepened", ")")
+    }
+
+    scr_row  <- screen_lookup(treatment_iv, sampling_iv, dv)
+    survives <- nrow(scr_row) == 1 && isTRUE(scr_row$noteworthy)
+
+    if (verbose) {
+      message(toupper(finding), "  ", hypothesis, "  ", treatment_iv, " x ",
+              sampling_iv, " -> ", dv, "  (n = ", nrow(dd), ")")
+      message("  interaction beta = ", signif(beta, 3),
+              "  95% CI [", signif(ci[1], 3), ", ", signif(ci[2], 3), "]",
+              "  df = ", a["treat:samp", "Df"],
+              "  Type III partial eta-sq = ", round(eta, 3), "  p = ", signif(p, 3),
+              if (survives) "  (survives screen FDR)" else "  (does NOT survive screen FDR)")
+      print(slopes)
+
+      print(
+        ggplot(dd, aes(samp, Y, color = level)) +
+          geom_point(alpha = 0.6) +
+          geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+          labs(x = sampling_iv, y = dv, color = treatment_iv,
+               title = paste0(hypothesis, ": ", treatment_iv, " x ", sampling_iv),
+               subtitle = paste0("partial eta-sq = ", round(eta, 2),
+                                 ", p = ", signif(p, 2),
+                                 if (survives) " (survives FDR)" else
+                                   " (does NOT survive FDR)")) +
+          theme_minimal(base_size = 11)
+      )
+      ggsave(file.path(plot_folder, paste0(hypothesis, "_", treatment_iv, "_x_",
+                                           sampling_iv, "_", dv, ".png")),
+             width = 8, height = 5, dpi = 150)
+    }
+
+    data.frame(
+      hypothesis = hypothesis, treatment_iv = treatment_iv,
+      sampling_iv = sampling_iv, dv = dv,
+      term = paste(treatment_iv, sampling_iv, sep = ":"),
+      n = nrow(dd), df_int = a["treat:samp", "Df"],
+      beta = beta, ci_lo = ci[1], ci_hi = ci[2],
+      partial_eta_sq = eta, p_raw = p,
+      survives_screen_fdr = survives, direction = direction,
+      finding = finding, stringsAsFactors = FALSE
+    )
   }
 
   # Collector: one row per formal test, fed to Sections 5-6.
   formal_tests <- list()
 }
 
-## 4a. H1 (CONFIRMATORY) — fill_plants × prop_species → abs_prop_error ----
-# The only pair surviving FDR in the screen (p_fdr = 0.015, partial eta-sq 0.20).
-# Preliminary look (Section 2) predicted "attenuate": plant filling should make
-# the negative prop_species→error slope SHALLOWER.
+## 4a. Confirmatory — testable hypotheses that survive the screen ----
 {
-  bd <- balance_for_focal(scr, "fill_plants")
-  dd <- bd[stats::complete.cases(bd[, c("fill_plants", "prop_species", dv_acc)]),
-           c("fill_plants", "prop_species", dv_acc)]
-  names(dd)[3] <- "Y"
-  dd$fill_plants <- factor(dd$fill_plants, levels = c("FALSE", "TRUE"))
+  hyp_test <- hypotheses[hypotheses$testable, ]
+  hyp_screen <- do.call(rbind, lapply(seq_len(nrow(hyp_test)), function(i) {
+    s <- screen_lookup(hyp_test$treatment_iv[i], hyp_test$sampling_iv[i], hyp_test$dv[i])
+    if (nrow(s) == 0) return(NULL)
+    cbind(hypothesis = hyp_test$id[i], expected = hyp_test$direction[i], s)
+  }))
+  message("Screen verdict for the testable hypotheses:")
+  print(hyp_screen)
 
-  m_h1  <- lm(Y ~ fill_plants * prop_species, data = dd)
-  a_h1  <- car::Anova(m_h1, type = 3)
-  int_term <- "fill_plantsTRUE:prop_species"
-
-  # Report
-  ci_h1  <- confint(m_h1)[int_term, ]
-  eta_h1 <- partial_eta_typeIII(a_h1, "fill_plants:prop_species")
-  p_h1   <- a_h1["fill_plants:prop_species", "Pr(>F)"]
-
-  message("H1  fill_plants x prop_species -> abs_prop_error  (n = ", nrow(dd), ")")
-  message("  interaction beta = ", round(coef(m_h1)[int_term], 3),
-          "  95% CI [", round(ci_h1[1], 3), ", ", round(ci_h1[2], 3), "]")
-  message("  Type III partial eta-sq = ", round(eta_h1, 3), "   p = ", signif(p_h1, 3))
-  print(screen_lookup("fill_plants", "prop_species", dv_acc))
-
-  # Within-group slopes (direction of the moderation).
-  slopes_h1 <- dd |>
-    dplyr::group_by(fill_plants) |>
-    dplyr::summarise(n = dplyr::n(),
-                     slope = coef(lm(Y ~ prop_species))[2],
-                     r     = cor(prop_species, Y), .groups = "drop")
-  print(as.data.frame(slopes_h1))
-
-  # Visualise
-  print(
-    ggplot(dd, aes(prop_species, Y, color = fill_plants)) +
-      geom_point(alpha = 0.7) +
-      geom_smooth(method = "lm", se = TRUE) +
-      scale_color_manual(values = c("FALSE" = "grey40", "TRUE" = "#1b9e77"),
-                         name = "fill_plants") +
-      labs(x = "prop_species (community representation)",
-           y = "abs_prop_error",
-           title = "H1: plant filling flattens the prop_species -> error slope",
-           subtitle = paste0("Interaction beta = ", round(coef(m_h1)[int_term], 3),
-                             " [", round(ci_h1[1], 2), ", ", round(ci_h1[2], 2),
-                             "], partial eta-sq = ", round(eta_h1, 2),
-                             ", p = ", signif(p_h1, 2), " (survives FDR)")) +
-      theme_minimal(base_size = 11)
-  )
-  ggsave(file.path(plot_folder, "H1_fill_plants_x_prop_species.png"),
-         width = 8, height = 5, dpi = 150)
-
-  formal_tests[["H1"]] <- data.frame(
-    hypothesis = "H1", treatment_iv = "fill_plants", sampling_iv = "prop_species",
-    dv = dv_acc, term = int_term,
-    beta = coef(m_h1)[int_term], ci_lo = ci_h1[1], ci_hi = ci_h1[2],
-    partial_eta_sq = eta_h1, p_raw = p_h1,
-    finding = "confirmatory", stringsAsFactors = FALSE
-  )
-}
-
-## 4b. (EXPLORATORY) — fill_plants × sample_mean_range_size ----
-# Next-strongest screen pair, but did NOT survive FDR (p_fdr = 0.41 for both
-# DVs). Nominal Type III p ≈ 0.02-0.03; partial eta-sq ≈ 0.08. Reported for
-# completeness and flagged EXPLORATORY — do not treat as a confirmed effect.
-{
-  bd <- balance_for_focal(scr, "fill_plants")
-  for (dv in c(dv_acc, dv_bias)) {
-    dd <- bd[stats::complete.cases(bd[, c("fill_plants", "sample_mean_range_size", dv)]),
-             c("fill_plants", "sample_mean_range_size", dv)]
-    names(dd)[3] <- "Y"
-    dd$fill_plants <- factor(dd$fill_plants, levels = c("FALSE", "TRUE"))
-
-    m  <- lm(Y ~ fill_plants * sample_mean_range_size, data = dd)
-    a  <- car::Anova(m, type = 3)
-    it <- "fill_plantsTRUE:sample_mean_range_size"
-    ci  <- confint(m)[it, ]
-    eta <- partial_eta_typeIII(a, "fill_plants:sample_mean_range_size")
-    p   <- a["fill_plants:sample_mean_range_size", "Pr(>F)"]
-
-    message("EXPLORATORY  fill_plants x sample_mean_range_size -> ", dv,
-            "  (n = ", nrow(dd), ")")
-    message("  interaction beta = ", round(coef(m)[it], 3),
-            "  95% CI [", round(ci[1], 3), ", ", round(ci[2], 3), "]",
-            "  partial eta-sq = ", round(eta, 3), "  p = ", signif(p, 3),
-            "  (does NOT survive FDR)")
-
-    formal_tests[[paste0("E_", dv)]] <- data.frame(
-      hypothesis = "exploratory", treatment_iv = "fill_plants",
-      sampling_iv = "sample_mean_range_size", dv = dv, term = it,
-      beta = coef(m)[it], ci_lo = ci[1], ci_hi = ci[2],
-      partial_eta_sq = eta, p_raw = p,
-      finding = "exploratory", stringsAsFactors = FALSE
-    )
+  confirm_rows <- if (is.null(hyp_screen)) hyp_screen else
+    hyp_screen[hyp_screen$noteworthy, , drop = FALSE]
+  if (is.null(confirm_rows) || nrow(confirm_rows) == 0) {
+    message("No hypothesis survives the screen FDR; no confirmatory tests.")
+  } else {
+    for (i in seq_len(nrow(confirm_rows))) {
+      res <- run_formal_test(confirm_rows$treatment_iv[i], confirm_rows$sampling_iv[i],
+                             confirm_rows$dv[i], confirm_rows$hypothesis[i],
+                             "confirmatory")
+      if (!is.null(res)) {
+        res$expected_direction <- confirm_rows$expected[i]
+        formal_tests[[paste0(res$hypothesis, "_", res$dv)]] <- res
+      }
+    }
   }
-
-  # Visualise both DVs together for inspection.
-  ex_long <- bd |>
-    dplyr::select(fill_plants, sample_mean_range_size,
-                  dplyr::all_of(c(dv_acc, dv_bias))) |>
-    tidyr::pivot_longer(dplyr::all_of(c(dv_acc, dv_bias)),
-                        names_to = "dv", values_to = "Y") |>
-    dplyr::filter(!is.na(sample_mean_range_size), !is.na(Y))
-  ex_long$fill_plants <- factor(ex_long$fill_plants, levels = c("FALSE", "TRUE"))
-
-  print(
-    ggplot(ex_long, aes(sample_mean_range_size, Y, color = fill_plants)) +
-      geom_point(alpha = 0.6) +
-      geom_smooth(method = "lm", se = TRUE) +
-      facet_wrap(~ dv, scales = "free_y") +
-      scale_color_manual(values = c("FALSE" = "grey40", "TRUE" = "#1b9e77"),
-                         name = "fill_plants") +
-      labs(x = "sample_mean_range_size", y = "error metric",
-           title = "Exploratory: fill_plants x sample_mean_range_size",
-           subtitle = "Nominally significant but does NOT survive FDR correction") +
-      theme_minimal(base_size = 11)
-  )
-  ggsave(file.path(plot_folder, "EXP_fill_plants_x_range_size.png"),
-         width = 9, height = 4.5, dpi = 150)
 }
 
-## 4c. Prespecified nulls / inestimable pairs — screen is the final word ----
+## 4b. Exploratory — non-preregistered pairs from the screen ----
 {
-  # H2, H3, H4 were not upheld by the screen; their screen rows ARE their formal
-  # results. Print them together so the record is explicit.
-  null_pairs <- dplyr::bind_rows(
-    screen_lookup("fill_plants", "n_grid_cells", dv_acc) |>
-      dplyr::mutate(hypothesis = "H2", pair = "fill_plants x n_grid_cells"),
-    screen_lookup("fill_animals", "comp_mean", dv_acc) |>
-      dplyr::mutate(hypothesis = "H4", pair = "fill_animals x comp_mean")
-  )
-  message("Prespecified pairs not upheld by the screen (reported as null):")
-  print(as.data.frame(null_pairs))
-  message("H3 (filter_plant_completeness x comp_spread) was aliased/inestimable ",
-          "in this OFAT design and was excluded from the screen; not tested.")
+  explore_rows <- screen_df[screen_df$finding == "exploratory", , drop = FALSE]
+  explore_label <- "exploratory"
+  if (nrow(explore_rows) == 0) {
+    # Nothing beyond the hypotheses survives: report the strongest nominal hit.
+    cand <- screen_df[!screen_df$noteworthy & !screen_df$preregistered &
+                        !is.na(screen_df$p_raw) & screen_df$p_raw < 0.05, , drop = FALSE]
+    explore_rows  <- utils::head(cand[order(-cand$partial_eta_sq), , drop = FALSE], 1)
+    explore_label <- "suggestive"
+  }
+  if (nrow(explore_rows) == 0) {
+    message("No exploratory or suggestive pairs in the screen.")
+  } else {
+    for (i in seq_len(nrow(explore_rows))) {
+      res <- run_formal_test(explore_rows$treatment_iv[i], explore_rows$sampling_iv[i],
+                             explore_rows$dv[i], explore_label, explore_label)
+      if (!is.null(res)) {
+        res$expected_direction <- NA_character_
+        formal_tests[[paste0("E", i, "_", res$treatment_iv, "_", res$sampling_iv,
+                             "_", res$dv)]] <- res
+      }
+    }
+  }
+}
+
+## 4c. Prespecified nulls / untestable hypotheses — screen is the final word ----
+{
+  null_rows <- if (is.null(hyp_screen)) NULL else
+    hyp_screen[!hyp_screen$noteworthy, , drop = FALSE]
+  if (!is.null(null_rows) && nrow(null_rows) > 0) {
+    message("Prespecified pairs not upheld by the screen (reported as null):")
+    print(null_rows)
+  }
+  untestable <- hypotheses[!hypotheses$testable, ]
+  for (i in seq_len(nrow(untestable))) {
+    message(untestable$id[i], " (", untestable$treatment_iv[i], " x ",
+            untestable$sampling_iv[i], ") not tested: ",
+            if (untestable$status[i] == "retired") "retired in the 2026-12-18 design"
+            else "an IV is missing or constant in this export")
+  }
 }
 
 
@@ -915,35 +1071,35 @@
 # SECTION 5: MULTIPLE-COMPARISON SUMMARY ----
 #
 # Compile every formal Section 4 test into one table and BH-correct across it.
-# CAVEAT: this is a small, secondary correction. H1's primary multiplicity
-# control is the 48-pair screen family in Section 3 (where it already survived,
-# p_fdr = 0.015); the two exploratory tests share H1's balanced subset (n = 64),
-# so they are not independent looks. Read this table as bookkeeping, not as a
-# second, stronger gate.
+# CAVEAT: this is a small, secondary correction. The primary multiplicity
+# control is the screen family in Section 3 (survives_screen_fdr); tests that
+# share a balanced subset are not independent looks. Read this table as
+# bookkeeping, not as a second, stronger gate.
 
 {
-  formal_summary <- dplyr::bind_rows(formal_tests) |>
-    dplyr::mutate(
-      p_fdr    = p.adjust(p_raw, method = "BH"),
-      survives = p_fdr < 0.10
-    ) |>
-    dplyr::arrange(p_raw) |>
-    dplyr::select(hypothesis, treatment_iv, sampling_iv, dv, term,
-                  beta, ci_lo, ci_hi, partial_eta_sq, p_raw, p_fdr,
-                  finding, survives)
+  formal_cols <- c("hypothesis", "treatment_iv", "sampling_iv", "dv", "term",
+                   "n", "df_int", "beta", "ci_lo", "ci_hi", "partial_eta_sq",
+                   "p_raw", "p_fdr", "survives_screen_fdr", "expected_direction",
+                   "direction", "finding", "survives")
+  if (length(formal_tests)) {
+    formal_summary <- do.call(rbind, formal_tests)
+    formal_summary$p_fdr    <- p.adjust(formal_summary$p_raw, method = "BH")
+    formal_summary$survives <- formal_summary$p_fdr < 0.10
+    formal_summary <- formal_summary[order(formal_summary$p_raw), formal_cols]
+  } else {
+    formal_summary <- as.data.frame(setNames(replicate(length(formal_cols), logical(0),
+                                                       simplify = FALSE), formal_cols))
+  }
   rownames(formal_summary) <- NULL
   print(formal_summary)
 
-  n_prereg   <- sum(formal_summary$finding == "confirmatory")
-  n_explore  <- sum(formal_summary$finding == "exploratory")
   message("Formal tests: ", nrow(formal_summary), " total (",
-          n_prereg, " confirmatory, ", n_explore, " exploratory).")
-  message("Survive BH-FDR < 0.10 within Section 4: ",
-          sum(formal_summary$survives),
-          " (confirmatory: ",
-          sum(formal_summary$survives & formal_summary$finding == "confirmatory"),
-          ", exploratory: ",
-          sum(formal_summary$survives & formal_summary$finding == "exploratory"), ").")
+          sum(formal_summary$finding == "confirmatory"), " confirmatory, ",
+          sum(formal_summary$finding == "exploratory"), " exploratory, ",
+          sum(formal_summary$finding == "suggestive"), " suggestive).")
+  message("Survive BH-FDR < 0.10 within Section 4: ", sum(formal_summary$survives),
+          "; survive the Section 3 screen FDR: ",
+          sum(formal_summary$survives_screen_fdr), ".")
 }
 
 
@@ -951,28 +1107,28 @@
 # SECTION 6: FINDINGS SUMMARY — EXPORT FOR NOTEBOOK 7 ----
 #
 # Turn the formal results into the interaction-term candidate pool for
-# Notebook 7. Only H1 is carried as a confirmed interaction; the exploratory
-# range-size pair is exported flagged so Notebook 7 can decide whether to
-# include it.
+# Notebook 7. Only screen-surviving terms should be treated as confirmed; the
+# finding / survives_screen_fdr columns let Notebook 7 decide what to include.
+# The file is always written (header only if nothing was tested) so Notebook 7
+# can read it.
 
 {
-  interaction_summary <- formal_summary |>
-    dplyr::transmute(
-      term          = gsub("TRUE", "", term),   # e.g. "fill_plants:prop_species"
-      type          = "interaction",
-      treatment_iv, sampling_iv, dv,
-      partial_eta_sq, p_fdr,
-      finding,
-      direction = dplyr::case_when(
-        hypothesis == "H1" ~
-          "plant filling flattens the negative prop_species->error slope; benefit largest when prop_species is LOW",
-        beta < 0 ~ paste0("fill_plants makes the ", sampling_iv,
-                          "->", dv, " slope more negative"),
-        TRUE     ~ paste0("fill_plants makes the ", sampling_iv,
-                          "->", dv, " slope more positive")
-      )
-    ) |>
-    dplyr::arrange(dplyr::desc(partial_eta_sq))
+  interaction_summary <- data.frame(
+    term                = formal_summary$term,          # e.g. "fill_plants:chao2_completeness"
+    type                = rep("interaction", nrow(formal_summary)),
+    treatment_iv        = formal_summary$treatment_iv,
+    sampling_iv         = formal_summary$sampling_iv,
+    dv                  = formal_summary$dv,
+    beta                = formal_summary$beta,
+    partial_eta_sq      = formal_summary$partial_eta_sq,
+    p_fdr               = formal_summary$p_fdr,
+    survives_screen_fdr = formal_summary$survives_screen_fdr,
+    finding             = formal_summary$finding,
+    direction           = formal_summary$direction,
+    stringsAsFactors    = FALSE
+  )
+  interaction_summary <- interaction_summary[order(-interaction_summary$partial_eta_sq), ]
+  rownames(interaction_summary) <- NULL
   print(interaction_summary)
 
   write.csv(interaction_summary,
