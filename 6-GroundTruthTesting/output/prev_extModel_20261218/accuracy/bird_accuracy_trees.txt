@@ -1,0 +1,106 @@
+Regression trees (rpart, anova; minbucket = 5) of |log2(estimate / truth)|.
+Each leaf: n tests and their mean |log2 error| (0 = exact, 1 = 2-fold off).
+
+════ surr_abs_log2_error ════
+n= 161 
+
+node), split, n, deviance, yval
+      * denotes terminal node
+
+ 1) root 161 94.7210100 1.0171570  
+   2) cell_cover_prop< 0.03283918 116 23.1643000 0.6604313  
+     4) chao1_comp_mean< 0.8124487 73  8.7340980 0.5188733  
+       8) delta_meanlog>=-0.023528 66  6.3103940 0.4707072 *
+       9) delta_meanlog< -0.023528 7  0.8269016 0.9730105 *
+     5) chao1_comp_mean>=0.8124487 43 10.4839800 0.9007508  
+      10) fill_plants=TRUE 36  7.6091520 0.7953228  
+        20) log_records_per_cell>=2.123867 31  3.4662850 0.7052275 *
+        21) log_records_per_cell< 2.123867 5  2.3311180 1.3539130 *
+      11) fill_plants=FALSE 7  0.4168115 1.4429520 *
+   3) cell_cover_prop>=0.03283918 45 18.7437900 1.9367170  
+     6) fill_plants=TRUE 25  7.9194730 1.6017020  
+      12) singleton_prop>=0.008177529 20  3.3123510 1.4140000  
+        24) singleton_prop>=0.02463672 10  0.8162231 1.1713860 *
+        25) singleton_prop< 0.02463672 10  1.3188950 1.6566140 *
+      13) singleton_prop< 0.008177529 5  1.0839140 2.3525110 *
+     7) fill_plants=FALSE 20  4.5111180 2.3554850  
+      14) log_n_cells< 6.357115 7  0.3051297 1.9066050 *
+      15) log_n_cells>=6.357115 13  2.0360680 2.5971890 *
+
+Variable importance:
+         cell_cover_prop              log_n_cells                hull_prop 
+                  55.689                   55.571                   44.974 
+      prop_species_total    sample_mean_log_range           singleton_prop 
+                  33.791                   31.287                   28.180 
+             fill_plants            delta_meanlog sample_cell_endemism_log 
+                   8.771                    6.205                    4.133 
+                   group          chao1_comp_mean       chao2_completeness 
+                   3.949                    3.946                    3.874 
+     true_cell_comp_mean        log_truth_species       true_cell_richness 
+                   3.545                    3.245                    2.294 
+    truth_mean_log_range     log_records_per_cell         animal_fit_stage 
+                   1.835                    1.812                    1.578 
+             clark_evans              ratio_sdlog 
+                   1.240                    0.947 
+
+
+════ total_abs_log2_error ════
+n= 161 
+
+node), split, n, deviance, yval
+      * denotes terminal node
+
+ 1) root 161 228.4726000 2.201803  
+   2) chao1_comp_sd< 0.2128589 119 135.0285000 1.845986  
+     4) singleton_prop< 0.02291479 39   6.7418600 1.218602 *
+     5) singleton_prop>=0.02291479 80 105.4523000 2.151836  
+      10) delta_meanlog< 4.168807 72  46.3976500 1.902563  
+        20) fill_plants=FALSE 13  13.8892200 0.866413 *
+        21) fill_plants=TRUE 59  15.4762900 2.130867  
+          42) clark_evans>=0.30608 51   9.7180070 2.036000  
+            84) chao2_completeness>=0.8422194 38   6.2152940 1.909092 *
+            85) chao2_completeness< 0.8422194 13   1.1017540 2.406960 *
+          43) clark_evans< 0.30608 8   2.3732360 2.735646 *
+      11) delta_meanlog>=4.168807 8  14.3160000 4.395293 *
+   3) chao1_comp_sd>=0.2128589 42  35.6908400 3.209950  
+     6) hull_prop>=0.794245 9   7.6681050 2.065762 *
+     7) hull_prop< 0.794245 33  13.0268200 3.522002  
+      14) chao1_comp_mean>=0.5982745 27   5.1319320 3.296657  
+        28) singleton_prop< 0.1050303 11   1.0403020 2.929578 *
+        29) singleton_prop>=0.1050303 16   1.5903860 3.549024 *
+      15) chao1_comp_mean< 0.5982745 6   0.3540576 4.536050 *
+
+Variable importance:
+           chao1_comp_sd            delta_meanlog           singleton_prop 
+                  57.753                   56.766                   54.054 
+      prop_species_total    sample_mean_log_range      true_cell_comp_mean 
+                  43.096                   35.118                   29.019 
+             clark_evans       chao2_completeness              fill_plants 
+                  22.636                   17.817                   17.032 
+               hull_prop              log_n_cells          chao1_comp_mean 
+                  16.265                   16.257                   14.555 
+         cell_cover_prop     log_records_per_cell       true_cell_richness 
+                  13.330                    2.046                    1.787 
+sample_cell_endemism_log 
+                   1.770 
+
+
+════ total_pi_log2_width ════
+n= 143 
+
+node), split, n, deviance, yval
+      * denotes terminal node
+
+1) root 143 18.35375000 2.1806590  
+  2) fill_plants=FALSE 21  3.70922400 1.4128110  
+    4) delta_meanlog< 1.864936 9  0.06581657 0.9965792 *
+    5) delta_meanlog>=1.864936 12  0.91474200 1.7249840 *
+  3) fill_plants=TRUE 122  0.13187470 2.3128300 *
+
+Variable importance:
+        fill_plants       delta_meanlog       chao1_comp_sd     cell_cover_prop 
+             14.513               6.875               2.122               1.819 
+        log_n_cells  prop_species_total true_cell_comp_mean 
+              1.819               1.819               1.819 
+
+

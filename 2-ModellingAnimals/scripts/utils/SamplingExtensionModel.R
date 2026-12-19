@@ -180,13 +180,18 @@ extend_richness_from_sampling <- function(
     out
   }
   full_fit <- to_full(pr[, "fit"])
-  # fullGamma decreases in signed error, so sort the transformed bounds.
-  full_lwr <- pmin(to_full(pr[, "lwr"]), to_full(pr[, "upr"]))
-  full_upr <- pmax(to_full(pr[, "lwr"]), to_full(pr[, "upr"]))
+  # fullGamma decreases in signed error, so the upper error bound gives the
+  # lower richness bound and vice versa. A lower error bound <= -1 means an
+  # unbounded richness: the upper bound is NA (treated as infinite below).
+  full_lwr <- to_full(pr[, "upr"])
+  full_upr <- to_full(pr[, "lwr"])
 
-  # --- Constrain interval bounds (mirrors 7-PredictiveModel.R Section 4e) -----
-  # (1) The lower bound cannot fall below the observed partialGamma estimate.
-  full_lwr <- pmax(full_lwr, pg, na.rm = TRUE)
+  # --- Constrain interval bounds ----------------------------------------------
+  # (1) The bounds are NOT floored at partialGamma here. The signed model can
+  #     predict that the surrogate OVERestimates (fullGamma < partialGamma), so
+  #     a partialGamma floor put the best estimate below its own lower bound.
+  #     The caller (simulateScaledSpeciesRichness) floors the estimate and both
+  #     bounds at observed richness instead (changed 2026-12-18).
   # (2) For fill_Plants = TRUE, cap the upper bound at 5x partialGamma (liberal
   #     ceiling); divergent / NA upper bounds are treated as infinite first.
   if (identical(fp, "TRUE")) {
@@ -200,7 +205,7 @@ extend_richness_from_sampling <- function(
     partialGamma      = pg,
     signed_prop_error = round(pr[, "fit"], 4),
     fullGamma         = full_fit,
-    fullGamma_lwr     = full_lwr,   # lower richness bound (>= partialGamma)
+    fullGamma_lwr     = full_lwr,   # lower richness bound (not floored; caller floors at observed richness)
     fullGamma_upr     = full_upr,   # upper richness bound (TRUE: <= 5x pg)
     # model predictors clamped to the training range ("" if none)
     clamped_ivs       = paste(clamped_iv, collapse = "; "),

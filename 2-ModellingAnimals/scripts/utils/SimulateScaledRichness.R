@@ -980,8 +980,17 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
         samplingModelResult$fullGamma, observed_floor$n
       ))
       samplingModelResult$fullGamma     <- observed_floor$n
-      samplingModelResult$fullGamma_upr <- pmax(samplingModelResult$fullGamma_upr, observed_floor$n)
       richness_floor_info$total_floored <- TRUE
+    }
+    # The interval gets the same observed-richness floor as the estimate (the
+    # extension function no longer floors its lower bound at partialGamma, which
+    # could leave the estimate below its own lower bound). Applied whether or not
+    # the estimate itself was floored; an NA upper bound (unbounded) stays NA.
+    if (isTRUE(is.finite(observed_floor$n))) {
+      samplingModelResult$fullGamma_lwr <- pmax(samplingModelResult$fullGamma_lwr,
+                                                observed_floor$n, na.rm = TRUE)
+      samplingModelResult$fullGamma_upr <- pmax(samplingModelResult$fullGamma_upr,
+                                                observed_floor$n)
     }
 
     # Store result together with the input predictors so the caller can write a

@@ -1374,14 +1374,20 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   #     total is not expected to be smaller than the value already estimated.
   res_pred$total_expected_lwr <- pmax(res_pred$total_expected_lwr,
                                       res_pred$best_estimate, na.rm = TRUE)
-  # (2) For fill_plants = TRUE, cap the upper bound at 5x best_estimate (a
-  #     liberal ceiling given behavior seen in other simulations). Divergent /
-  #     NA upper bounds are treated as infinite and pulled down to the cap.
-  cap_idx <- res_pred$fill_plants == "TRUE"
-  upr_true <- res_pred$total_expected_upr[cap_idx]
-  upr_true[is.na(upr_true)] <- Inf
-  res_pred$total_expected_upr[cap_idx] <-
-    pmin(upr_true, res_pred$best_estimate[cap_idx] * 5)
+  # (2) Cap the upper bound at a multiple of best_estimate (a liberal ceiling
+  #     given behavior seen in other simulations). Divergent / NA upper bounds
+  #     are treated as infinite and pulled down to the cap. Multiples chosen
+  #     from the simulation runs: TRUE = 5x; FALSE = 6x, the smallest
+  #     multiple keeping > 80% of runs' true richness inside the PI
+  #     (exact threshold 5.9856x; at 5.5x coverage drops to 78.9%).
+  upr_cap_mult <- c("FALSE" = 6, "TRUE" = 5)
+  for (fp in fp_levels) {
+    cap_idx <- res_pred$fill_plants == fp
+    upr_fp <- res_pred$total_expected_upr[cap_idx]
+    upr_fp[is.na(upr_fp)] <- Inf
+    res_pred$total_expected_upr[cap_idx] <-
+      pmin(upr_fp, res_pred$best_estimate[cap_idx] * upr_cap_mult[[fp]])
+  }
 
   n_bad <- sum(is.na(res_pred$total_expected_species))
   if (verbose && n_bad > 0)
@@ -1406,11 +1412,21 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   res_pred$comp_median <- comp$comp_median
   res_pred$comp_spread <- comp$comp_spread
 
-  # true richness reference line (constant across the simulation results).
-  true_ref <- stats::median(res_pred$trueSpeciesRichness, na.rm = TRUE)
+  # Baseline truth only. Since 2026-12-18 the truth scenarios vary richness
+  # (endemism scenarios at half richness, a 100 - 1e6 richness sweep), so one
+  # dashed reference line is only valid for runs that share a truth. The plot
+  # and the success stats below use only runs at the baseline (most common)
+  # true richness; the prediction table written above keeps every run.
+  true_rounded <- round(res_pred$trueSpeciesRichness)
+  true_ref     <- as.numeric(names(which.max(table(true_rounded))))
+  is_base_truth <- !is.na(true_rounded) & true_rounded == true_ref
+  message("Recovery plot / success stats: ", sum(is_base_truth), " of ",
+          nrow(res_pred), " runs at the baseline true richness (", true_ref,
+          " species); ", sum(!is_base_truth), " runs with other truths excluded.")
 
-  # Points at the same comp_mean overlap; jitter x slightly for visibility.
-  pdat <- res_pred[is.finite(res_pred$total_expected_species) &
+  # Points at the same comp_median overlap; jitter x slightly for visibility.
+  pdat <- res_pred[is_base_truth &
+                     is.finite(res_pred$total_expected_species) &
                      is.finite(res_pred$comp_median), ]
   set.seed(4172)
   pdat$comp_median_j <- pdat$comp_median + runif(nrow(pdat), -0.02, 0.02)
@@ -1429,10 +1445,46 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
            color = "comp_spread",
            title = "Recovery of total expected species (signed-error model)",
            subtitle = paste0("Lines = 95% PI (lower \u2265 best_estimate; ",
-                             "TRUE upper capped at 5\u00d7 best_estimate); ",
-                             "dashed = true richness")) +
+                             "upper capped at 6\u00d7/5\u00d7 (FALSE/TRUE) best_estimate); ",
+                             "dashed = true richness (",
+                             format(true_ref, big.mark = ","),
+                             " species; runs with other truths excluded)")) +
       theme_minimal(base_size = 11)
   )
+
+  # --- Success stats per fill_plants facet -----------------------------------
+  # (1) % of runs whose true richness falls inside the 95% PI,
+  # (2) mean |best estimate - true| and (3) mean |PI lower bound - true|.
+  # Note total_expected_lwr is constrained >= best_estimate and the TRUE
+  # upper bound is capped at 6x (FALSE) / 5x (TRUE) best_estimate, so
+  # coverage reflects those constraints. Baseline-truth runs only (see above).
+  sdat <- res_pred[is_base_truth &
+                     is.finite(res_pred$total_expected_species) &
+                     is.finite(res_pred$total_expected_lwr) &
+                     is.finite(res_pred$trueSpeciesRichness),
+                   c("fill_plants", "trueSpeciesRichness",
+                     "total_expected_species", "total_expected_lwr",
+                     "total_expected_upr")]
+  # NA/Inf upper bounds are unbounded above: treat as +Inf for coverage.
+  upr_eff <- sdat$total_expected_upr
+  upr_eff[is.na(upr_eff)] <- Inf
+  success_stats <- do.call(rbind, lapply(fp_levels, function(fp) {
+    d <- sdat[sdat$fill_plants == fp, ]
+    if (!nrow(d)) return(NULL)
+    data.frame(
+      fill_plants        = fp,
+      n_runs             = nrow(d),
+      pct_true_in_PI     = 100 * mean(d$trueSpeciesRichness >= d$total_expected_lwr &
+                                      d$trueSpeciesRichness <= upr_eff[sdat$fill_plants == fp]),
+      avg_dist_best_true = mean(abs(d$total_expected_species - d$trueSpeciesRichness)),
+      avg_dist_lwr_true  = mean(abs(d$total_expected_lwr - d$trueSpeciesRichness))
+    )
+  }))
+  print(success_stats, row.names = FALSE)
+  write.csv(success_stats,
+            file.path(results_folder, "p_total_expected_success_stats.csv"),
+            row.names = FALSE)
+
   ggsave(file.path(model_plot_dir, "total_expected_species_recovery.svg"),
          width = 9, height = 5, dpi = 150)
 }

@@ -144,11 +144,11 @@ check_status("odonata-curated")
 run_animal_model("odonata-curated", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                   completenessMethod ="Chao1",
-                 min_completeness = 0.70,
-                 min_occurrences=4,
-                 min_richness=20,
+                 min_completeness = 0.65,
+                 min_occurrences=5,
+                 min_richness=21,
                  max_richness=135,
-                 #disable_outlier_filter=TRUE,
+                 disable_outlier_filter=TRUE,
                  fill_plants = FALSE,
                  fill_animals = FALSE,
                  useSamplingExtension=TRUE,
@@ -167,15 +167,15 @@ check_status("odonata-combined")
 run_animal_model("odonata-combined", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.75,
-                 min_occurrences=4,
-                 min_richness=20,
+                 min_completeness = 0.7,
+                 min_occurrences=5,
+                 min_richness=21,
                  max_richness=135,
                  fill_plants = FALSE,
                  fill_animals = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
-
+                 disable_outlier_filter=TRUE,
                  simulateParallel=TRUE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
@@ -511,16 +511,15 @@ run_animal_model("bees", clean = FALSE, redo = FALSE,
                  fill_plants = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.65,
-                 min_occurrences=5,
-                 min_richness=30,
-                 
+                 min_completeness = 0.55,
+                 min_occurrences=40,
+                 min_richness=25,
+                 disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fix_taxon_names = FALSE,
                  simulateNCores=coresNow,
                  simulateParallel=TRUE,
-                 disable_outlier_filter = FALSE,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
                  data_file = "data/bees/0059409-260226173443078_cleaned_taxaFixed.csv")
@@ -533,8 +532,8 @@ check_status("flies")
 run_animal_model("flies", clean = FALSE, redo = FALSE,
                  animalFilterType = "balanced",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.5,
-                 min_richness = 100,
+                 min_completeness = 0.35,
+                 min_richness = 80,
                  
                  fill_plants = FALSE,
                  useSamplingExtension=TRUE,
@@ -578,7 +577,7 @@ run_animal_model("Mantodea", clean = FALSE, redo = FALSE,
                  animalFilterType = "strict",
                  completenessMethod ="Chao1",
                  min_completeness = 0.25,
-                 min_occurrences = 20,
+                 min_occurrences = 11,
                  min_richness = 5,
                  fill_plants = FALSE,
                  useSamplingExtension=TRUE,
@@ -700,9 +699,9 @@ check_status("bees_combined")
 run_animal_model("bees_combined", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.7,
-                 min_occurrences = 50,
-                 min_richness = 30,
+                 min_completeness = 0.55,
+                 min_occurrences = 40,
+                 min_richness = 25,
                  fill_plants = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
@@ -745,7 +744,7 @@ check_status("frogs")
 run_animal_model("frogs", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.85,
+                 min_completeness = 0.80,
                  min_occurrences = 100,
                  
                  fill_plants = FALSE,
@@ -766,8 +765,8 @@ check_status("tyrannidae")
 run_animal_model("tyrannidae", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.85,
-                 min_occurrences = 50,
+                 min_completeness = 0.60,
+                 min_occurrences = 45,
                  
                  fill_plants = FALSE,
                  useSamplingExtension=TRUE,
@@ -807,7 +806,7 @@ check_status("antbirds")
 run_animal_model("antbirds", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.85,
+                 min_completeness = 0.65,
                  min_occurrences = 50,
                  
                  fill_plants = FALSE,
@@ -828,7 +827,7 @@ check_status("finches")
 run_animal_model("finches", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.6,
+                 min_completeness = 0,
                  min_occurrences = 15,
                  min_richness = 5,
                  fill_plants = FALSE,
@@ -856,6 +855,7 @@ print("=== Completed run_animal_model: finches ===")
 check_status("birds_ranges")
 run_animal_model("birds_ranges", clean = FALSE, redo = FALSE,
                  min_occurrences = 0,
+                 min_completeness = 0,
                  disable_outlier_filter = TRUE,
                  fill_plants = FALSE,
                  fill_animals = FALSE,
@@ -907,7 +907,7 @@ check_status("squamata")
 run_animal_model("squamata", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.85,
+                 min_completeness = 0.80,
                  min_occurrences = 100,
                  
                  fill_plants = FALSE,
@@ -937,6 +937,7 @@ run_extinction_model("odonata")
 run_extinction_model("odonata-combined")
 run_extinction_model("odonata-curated")
 run_extinction_model("hemiptera")
+run_extinction_model("birds_ranges")
 
 # --- Free memory between organisms ---
 rm(list = ls())          # wipes the global env, incl. run_animal_model and coresNow
@@ -1003,7 +1004,7 @@ extinction_model_organisms <- c(
   "hymenoptera", "bees_combined", "flies", "frogs", "tyrannidae", "antbirds",
   "finches", "mammals", "cockroaches", "squamata", "termites", "Mantodea",
   "arachnids", "Orthoptera",
-  "dungb_combined", "dungb_curated", "dungb_curated2"
+  "dungb_combined", "dungb_curated", "dungb_curated2", "birds_ranges"
 )
 
 for (organism in extinction_model_organisms) {
@@ -1103,6 +1104,7 @@ summarize_organism("other_hymenoptera")
 #summarize_organism("bees")
 summarize_organism("flies")
 summarize_organism("frogs")
+summarize_organism("birds_ranges")
 summarize_organism("tyrannidae")
 summarize_organism("antbirds")
 summarize_organism("finches")

@@ -50,57 +50,77 @@ n= 161
 node), split, n, deviance, yval
       * denotes terminal node
 
- 1) root 161 228.4726000 2.201803  
-   2) chao1_comp_sd< 0.2128589 119 135.0285000 1.845986  
-     4) singleton_prop< 0.02291479 39   6.7418600 1.218602 *
-     5) singleton_prop>=0.02291479 80 105.4523000 2.151836  
-      10) delta_meanlog< 4.168807 72  46.3976500 1.902563  
-        20) fill_plants=FALSE 13  13.8892200 0.866413 *
-        21) fill_plants=TRUE 59  15.4762900 2.130867  
-          42) clark_evans>=0.30608 51   9.7180070 2.036000  
-            84) chao2_completeness>=0.8422194 38   6.2152940 1.909092 *
-            85) chao2_completeness< 0.8422194 13   1.1017540 2.406960 *
-          43) clark_evans< 0.30608 8   2.3732360 2.735646 *
-      11) delta_meanlog>=4.168807 8  14.3160000 4.395293 *
-   3) chao1_comp_sd>=0.2128589 42  35.6908400 3.209950  
-     6) hull_prop>=0.794245 9   7.6681050 2.065762 *
-     7) hull_prop< 0.794245 33  13.0268200 3.522002  
-      14) chao1_comp_mean>=0.5982745 27   5.1319320 3.296657  
-        28) singleton_prop< 0.1050303 11   1.0403020 2.929578 *
-        29) singleton_prop>=0.1050303 16   1.5903860 3.549024 *
-      15) chao1_comp_mean< 0.5982745 6   0.3540576 4.536050 *
+ 1) root 161 70.63823000 0.65636270  
+   2) singleton_prop< 0.06192485 98 14.44586000 0.38572730  
+     4) fill_plants=TRUE 67  8.45851500 0.26942800  
+       8) cell_cover_prop>=0.006417599 35  0.05719506 0.03744422 *
+       9) cell_cover_prop< 0.006417599 32  4.45758300 0.52316020  
+        18) delta_meanlog>=1.166205 21  1.74341900 0.37216450 *
+        19) delta_meanlog< 1.166205 11  1.32131000 0.81142450 *
+     5) fill_plants=FALSE 31  3.12254600 0.63708410  
+      10) chao1_comp_mean>=0.571732 23  0.60044840 0.51178940 *
+      11) chao1_comp_mean< 0.571732 8  1.12294600 0.99730620 *
+   3) singleton_prop>=0.06192485 63 37.84895000 1.07735100  
+     6) fill_plants=TRUE 55 19.87012000 0.93497980  
+      12) delta_meanlog>=-0.023528 46 11.35788000 0.78049340  
+        24) true_cell_comp_mean>=0.4689833 26  3.21093300 0.54218420  
+          48) clark_evans>=0.5867803 16  0.53043730 0.31989440 *
+          49) clark_evans< 0.5867803 10  0.62492520 0.89784790 *
+        25) true_cell_comp_mean< 0.4689833 20  4.75082900 1.09029500  
+          50) chao2_completeness>=0.9041929 5  0.44584270 0.41179480 *
+          51) chao2_completeness< 0.9041929 15  1.23590100 1.31646200 *
+      13) delta_meanlog< -0.023528 9  1.80322500 1.72457700 *
+     7) fill_plants=FALSE 8  9.19956700 2.05615400 *
 
 Variable importance:
-           chao1_comp_sd            delta_meanlog           singleton_prop 
-                  57.753                   56.766                   54.054 
-      prop_species_total    sample_mean_log_range      true_cell_comp_mean 
-                  43.096                   35.118                   29.019 
-             clark_evans       chao2_completeness              fill_plants 
-                  22.636                   17.817                   17.032 
-               hull_prop              log_n_cells          chao1_comp_mean 
-                  16.265                   16.257                   14.555 
-         cell_cover_prop     log_records_per_cell       true_cell_richness 
-                  13.330                    2.046                    1.787 
-sample_cell_endemism_log 
-                   1.770 
+          singleton_prop       chao2_completeness            delta_meanlog 
+                  21.587                   17.079                   15.888 
+      prop_species_total    sample_mean_log_range          cell_cover_prop 
+                  14.329                   13.801                   12.096 
+             log_n_cells              fill_plants                hull_prop 
+                  12.096                   11.644                    6.767 
+     true_cell_comp_mean              clark_evans         animal_fit_stage 
+                   6.241                    3.414                    2.390 
+         chao1_comp_mean sample_cell_endemism_log       true_cell_richness 
+                   2.221                    1.895                    1.844 
+    log_records_per_cell            chao1_comp_sd              ratio_sdlog 
+                   1.481                    1.189                    0.838 
 
 
 ════ total_pi_log2_width ════
-n= 143 
+n= 154 
 
 node), split, n, deviance, yval
       * denotes terminal node
 
-1) root 143 18.35375000 2.1806590  
-  2) fill_plants=FALSE 21  3.70922400 1.4128110  
-    4) delta_meanlog< 1.864936 9  0.06581657 0.9965792 *
-    5) delta_meanlog>=1.864936 12  0.91474200 1.7249840 *
-  3) fill_plants=TRUE 122  0.13187470 2.3128300 *
+ 1) root 154 144.0608000 1.43954400  
+   2) log_n_cells>=5.18172 65  37.9476600 0.65682120  
+     4) fill_plants=TRUE 35   0.1542515 0.02495114 *
+     5) fill_plants=FALSE 30   7.5162080 1.39400300  
+      10) chao1_comp_mean>=0.5436318 25   2.1421280 1.23271800 *
+      11) chao1_comp_mean< 0.5436318 5   1.4721560 2.20042800 *
+   3) log_n_cells< 5.18172 89  37.2066700 2.01119500  
+     6) chao1_comp_sd< 0.2128589 55  30.0770700 1.82219300  
+      12) delta_meanlog< 3.757181 50  10.6597300 1.72300900  
+        24) cell_cover_prop>=0.003837377 7   0.9213129 0.84187510 *
+        25) cell_cover_prop< 0.003837377 43   3.4189030 1.86644900  
+          50) log_records_per_cell>=2.71071 30   1.0494740 1.74362900 *
+          51) log_records_per_cell< 2.71071 13   0.8725477 2.14988100 *
+      13) delta_meanlog>=3.757181 5  14.0067600 2.81403100 *
+     7) chao1_comp_sd>=0.2128589 34   1.9866970 2.31693400 *
 
 Variable importance:
-        fill_plants       delta_meanlog       chao1_comp_sd     cell_cover_prop 
-             14.513               6.875               2.122               1.819 
-        log_n_cells  prop_species_total true_cell_comp_mean 
-              1.819               1.819               1.819 
+             log_n_cells       prop_species_total          cell_cover_prop 
+                  75.226                   74.064                   73.106 
+               hull_prop    sample_mean_log_range           singleton_prop 
+                  67.374                   60.277                   51.665 
+             fill_plants            delta_meanlog         animal_fit_stage 
+                  32.441                   20.549                   12.662 
+         chao1_comp_mean            chao1_comp_sd              ratio_sdlog 
+                  10.987                    7.294                    3.808 
+                   group     truth_mean_log_range      true_cell_comp_mean 
+                   2.420                    2.420                    1.932 
+    log_records_per_cell              clark_evans sample_cell_endemism_log 
+                   1.497                    0.576                    0.345 
 
 
