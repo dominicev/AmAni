@@ -12,6 +12,10 @@ PUB_SETTINGS <- list(
                                    # a character vector of output-dir names
   group       = NULL,               # NULL, or a name from ORGANISM_GROUPS
                                    # (e.g. "vertebrates"); unioned with include
+  # Output-dir names never drawn, applied after include/group. The GBIF bird
+  # groups are left out: birds are shown as one dataset, "birds_ranges" (all
+  # Amazonian birds from BirdLife range maps, label "Birds").
+  exclude     = c("antbirds", "finches", "tyrannidae"),
 
   # --- Which model run is "the" result ----------------------------------------
   headline = list(

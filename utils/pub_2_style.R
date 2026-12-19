@@ -117,8 +117,8 @@ scale_fill_organism <- function(levels, ...) {
 ORGANISM_PHYLOPIC <- c(
   cockroaches         = "Blattodea",
   Cockroaches.Curated = "Blattodea",      # Blaberus giganteus
-  Antbirds            = "Thamnophilidae",
   Arachnids           = "Araneae",        # spider stands in for all arachnids
+  Birds               = "Tyrannidae",     # flycatcher stands in for all birds
   Ants_combined       = "Formicidae",
   Ants_curated        = "Formicidae",
   Bees                = "Apidae",
@@ -127,7 +127,6 @@ ORGANISM_PHYLOPIC <- c(
   `Butterfl-curated`  = "Papilionoidea",
   Butterflies         = "Papilionoidea",
   DungBeetles         = "Scarabaeidae",
-  Finches             = "Fringillidae",
   Flies               = "Diptera",
   Frogs               = "Anura",
   Hemiptera           = "Hemiptera",
@@ -143,8 +142,7 @@ ORGANISM_PHYLOPIC <- c(
   `Odonata-curated`   = "Odonata",
   Orthoptera          = "Orthoptera",     # cricket, dorsal view
   Squamata            = "Squamata",       # Anolis
-  Termites            = "Isoptera",
-  Tyrannidae          = "Tyrannidae"
+  Termites            = "Isoptera"
 )
 
 # Silhouette image UUIDs, picked by hand from candidate grids on phylopic.org
@@ -159,7 +157,6 @@ PHYLOPIC_UUIDS <- c(
   Coleoptera    = "07cbdb20-25a4-4caa-9a2a-f35dd39d2939",
   Diptera       = "60075264-6a3c-43dd-aaa9-d6a52b88556a",
   Formicidae    = "45ccedd3-d5cb-42e8-b158-7e027ab1ff22",
-  Fringillidae  = "c0535f8a-a119-44e3-8343-e55a3bc84e58",
   Hemiptera     = "408b5725-338f-48b6-b57f-2317797752cb",
   Hymenoptera   = "23d5cab5-7396-41d4-85d8-747a4524feca",
   Mantodea      = "b673278f-6d7c-4721-8a6e-dd727c1e3bf2",
@@ -167,8 +164,7 @@ PHYLOPIC_UUIDS <- c(
   Orthoptera    = "50eb0080-39a6-4a7d-8ca4-736244301c7d",   # Matthew Speight, CC0
   Papilionoidea = "04af22bd-6772-445e-a66f-1009173eea2d",
   Scarabaeidae  = "7cb79685-9ff4-4261-9cc8-0942975a87cb",
-  Thamnophilidae = "420c0aff-f49e-472e-99d6-d9dee5b17889",
-  Tyrannidae    = "baed3744-96f9-41a4-aa7d-a304ddfbb688",
+  Tyrannidae    = "baed3744-96f9-41a4-aa7d-a304ddfbb688",   # flycatcher, used for Birds
   Isoptera      = "c44be6d9-6398-4753-84db-9609760fd37c",
   Lepidoptera   = "8229756b-82c3-4a9f-a1c6-e88f958e623e",
   Mammalia      = "156b515d-f25c-4497-b15b-5afb832cc70c",
@@ -224,9 +220,7 @@ ORGANISM_TAXONOMY <- tibble::tribble(
   "Flies",               "Diptera",      "Holometabola",
   "Frogs",               "Anura",        "Amphibia",
   "Squamata",            "Squamata",     "Reptilia",
-  "Antbirds",            "Passeriformes", "Aves",
-  "Tyrannidae",          "Passeriformes", "Aves",
-  "Finches",             "Passeriformes", "Aves",
+  "Birds",               "Aves",         "Aves",          # class, not order
   "Mammals",             "Mammalia",     "Mammalia"
 )
 

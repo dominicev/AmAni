@@ -35,7 +35,8 @@
 # root, so output_dir defaults to "output".
 
 collect_pub_data <- function(include = NULL, group = NULL,
-                             output_dir = "output") {
+                             output_dir = "output",
+                             exclude = PUB_SETTINGS$exclude) {
   if (!is.null(group)) {
     if (!group %in% names(ORGANISM_GROUPS))
       stop("Unknown group '", group, "'. Available: ",
@@ -51,6 +52,7 @@ collect_pub_data <- function(include = NULL, group = NULL,
               call. = FALSE)
     dirs <- intersect(dirs, include)
   }
+  dirs <- setdiff(dirs, exclude)
   if (length(dirs) == 0)
     stop("No organism output directories found in '", output_dir, "'.",
          call. = FALSE)
@@ -119,6 +121,7 @@ collect_organism_summary <- function(organisms = NULL, output_dir = "output") {
         post_records <- .extract_val(ds_after, "^\\s*Total records:")
         post_species <- .extract_val(ds_after, "^\\s*Total species:")
       } else {
+        ds_after <- character(0)   # no filtering (e.g. birds_ranges)
         post_cells <- post_records <- post_species <- NA_real_
       }
 
@@ -189,6 +192,18 @@ collect_organism_summary <- function(organisms = NULL, output_dir = "output") {
       surrogate_best  <- .extract_val(gm, "^Best estimate from plant surrogate")
       surrogate_upper <- .extract_val(gm, "^Upper bound \\(narrow")
       surrogate_lower <- .extract_val(gm, "^Lower bound \\(narrow")
+
+      # Surrogate-only runs (sampling extension off, e.g. birds_ranges) have no
+      # total-model section. The surrogate estimate is then the result: it is
+      # both the best estimate and the lower bound (in extension runs the
+      # total-model lower bound sits at about the surrogate estimate), and the
+      # plant-CI upper bound, if above it, is the upper bound.
+      if (is.na(gamma_best) && any(grepl("Sampling extension model was not used", gm))) {
+        plant_ci_upper <- .extract_val(gm, "^Upper bound \\(plant CI")
+        gamma_best  <- surrogate_best
+        gamma_lower <- surrogate_best
+        gamma_upper <- max(surrogate_best, plant_ci_upper, na.rm = TRUE)
+      }
       richness_shortfall <- .extract_val(gm, "^Expected proportional richness shortfall")
     } else {
       scaling_factor <- gamma_best <- gamma_upper <- gamma_lower <- NA_real_
@@ -315,12 +330,13 @@ collect_iucn <- function(organisms = NULL, output_dir = "output") {
 # --- Per-cell collectors (cell-filter reports) -------------------------------------
 
 # Paths to every organism's plotdata_cell_filter_report.rds, named by
-# organism directory.
-.cell_filter_reports <- function(output_dir = PUB_SETTINGS$output_dir) {
+# organism directory, minus the excluded organisms (PUB_SETTINGS$exclude).
+.cell_filter_reports <- function(output_dir = PUB_SETTINGS$output_dir,
+                                 exclude = PUB_SETTINGS$exclude) {
   files <- Sys.glob(file.path(output_dir, "*", "animal_model", "plot_data",
                               "plotdata_cell_filter_report.rds"))
   names(files) <- basename(dirname(dirname(dirname(files))))
-  files
+  files[!names(files) %in% exclude]
 }
 
 # Retained cells per organism, from the $delta table: carries per-cell plant

@@ -16,6 +16,7 @@ organism_label <- function(x) {
   dplyr::case_when(
     x == "cockroaches" ~ "Cockroaches.Curated",
     x == "allRoaches"  ~ "cockroaches",
+    x == "birds_ranges" ~ "Birds",       # all birds, BirdLife range maps
     TRUE ~ paste0(toupper(substr(x, 1, 1)), substr(x, 2, nchar(x)))
   )
 }
@@ -33,7 +34,7 @@ ORGANISM_GROUPS <- list(
                   "bees", "flies", "DungBeetles"),
   comparisons = c("butterflies", "butterfl-curated", "odonata", "odonata-curated", "odonata-combined"),
   vertebrates = c("antbirds", "finches", "frogs", "mammals", "tyrannidae",
-                  "squamata"),
+                  "squamata", "birds_ranges"),
   birds       = c("antbirds", "finches", "tyrannidae"),
   herps       = c("frogs", "squamata")
 )

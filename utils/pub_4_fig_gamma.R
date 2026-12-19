@@ -54,7 +54,7 @@
 GAMMA_TREEMAP_BASE <- c(
   "Flies", "Hemiptera", "Odonata-curated", "Mantodea", "Termites",
   "Cockroaches.Curated", "Moths", "Butterfl-curated", "Orthoptera", "Arachnids",
-  "Frogs", "Mammals", "Squamata", "Antbirds", "Tyrannidae", "Finches")
+  "Frogs", "Mammals", "Squamata", "Birds")
 
 # Ant and bee datasets: drawn as their own tiles and, in ratio mode, the
 # basis for "Other Hymenoptera" (see apply_hymenoptera_ratios()).
