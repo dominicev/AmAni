@@ -192,13 +192,19 @@ extend_richness_from_sampling <- function(
   #     a partialGamma floor put the best estimate below its own lower bound.
   #     The caller (simulateScaledSpeciesRichness) floors the estimate and both
   #     bounds at observed richness instead (changed 2026-12-18).
-  # (2) For fill_Plants = TRUE, cap the upper bound at 5x partialGamma (liberal
-  #     ceiling); divergent / NA upper bounds are treated as infinite first.
-  if (identical(fp, "TRUE")) {
-    upr_capped <- full_upr
-    upr_capped[is.na(upr_capped)] <- Inf
-    full_upr <- pmin(upr_capped, pg * 5)
-  }
+  # (2) Cap the upper bound at max(multiple x partialGamma, fullGamma): 6x for
+  #     fill_Plants = FALSE, 5x for TRUE, the multiples used in the simulations
+  #     (Section 4f of 7-PredictiveModel.R). The cap never falls below the best
+  #     estimate, so an estimate above the multiple keeps an upper bound equal
+  #     to itself instead of one below it (changed 2026-12-21; in the
+  #     simulations this raised FALSE interval coverage from 79.3% to 84.0%).
+  #     Divergent / NA upper bounds are treated as infinite first, so they take
+  #     the cap.
+  upr_cap_mult <- c("FALSE" = 6, "TRUE" = 5)[[fp]]
+  upr_cap      <- pmax(pg * upr_cap_mult, full_fit, na.rm = TRUE)
+  upr_capped   <- full_upr
+  upr_capped[is.na(upr_capped)] <- Inf
+  full_upr <- pmin(upr_capped, upr_cap)
 
   data.frame(
     fill_Plants       = fp,
@@ -206,7 +212,7 @@ extend_richness_from_sampling <- function(
     signed_prop_error = round(pr[, "fit"], 4),
     fullGamma         = full_fit,
     fullGamma_lwr     = full_lwr,   # lower richness bound (not floored; caller floors at observed richness)
-    fullGamma_upr     = full_upr,   # upper richness bound (TRUE: <= 5x pg)
+    fullGamma_upr     = full_upr,   # upper richness bound (<= max(6x / 5x pg, fullGamma) for FALSE / TRUE)
     # model predictors clamped to the training range ("" if none)
     clamped_ivs       = paste(clamped_iv, collapse = "; "),
     stringsAsFactors  = FALSE

@@ -1779,7 +1779,8 @@ if (!is.null(gammaRichnessFromSamplingModel_best)) {
     "  species  (= partialGamma / (1 + signed error), floored at observed richness)\n",
     "  fullGamma (lower 95%):  ", round(se$fullGamma_lwr, 2), " species  (floored at observed richness)\n",
     "  fullGamma (upper 95%):  ", round(se$fullGamma_upr, 2), " species",
-    if (identical(as.character(se$fill_Plants), "TRUE")) "  (capped at 5x partialGamma)" else "", "\n\n",
+    "  (capped at max(", if (identical(as.character(se$fill_Plants), "TRUE")) "5" else "6",
+    "x partialGamma, fullGamma before the observed-richness floor))\n\n",
 
     "--- Interpretation ---\n",
     "  The linear model predicts that this dataset's surrogate gamma ",

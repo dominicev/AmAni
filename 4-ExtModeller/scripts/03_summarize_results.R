@@ -194,21 +194,28 @@ both_long <- rbind(neutral_long, clustered_long)
 
 extinct_only <- both_long |> filter(extinct)
 
-p_range <- ggplot(extinct_only, aes(x = n_grids, fill = model)) +
-  geom_histogram(binwidth = 1, position = "dodge") +
-  facet_wrap(~scenario, scales = "free_y") +
-  scale_fill_manual(values = c("Neutral" = "#E69F00", "Clustered" = "#009E73")) +
-  labs(
-    x = "Range size (number of grid cells)",
-    y = "Number of extinct species",
-    title = "Range sizes of extinct species: Neutral vs Clustered"
-  ) +
-  theme_minimal()
-p_range
+# With no single-run extinctions in any scenario/model, the faceted plot has no
+# rows and ggplot errors ("Faceting variables must have at least one value"),
+# which would abort this script before the threshold summaries and IUCN
+# classification run. Skip the plot instead.
+if (nrow(extinct_only) > 0) {
+  p_range <- ggplot(extinct_only, aes(x = n_grids, fill = model)) +
+    geom_histogram(binwidth = 1, position = "dodge") +
+    facet_wrap(~scenario, scales = "free_y") +
+    scale_fill_manual(values = c("Neutral" = "#E69F00", "Clustered" = "#009E73")) +
+    labs(
+      x = "Range size (number of grid cells)",
+      y = "Number of extinct species",
+      title = "Range sizes of extinct species: Neutral vs Clustered"
+    ) +
+    theme_minimal()
 
-ggsave(paste0(outdir, "/extinct_range_sizes_", timestamp_str, ".pdf"),
-       p_range, width = 8, height = 5)
-cat("Saved range size plot to PDF\n")
+  ggsave(paste0(outdir, "/extinct_range_sizes_", timestamp_str, ".pdf"),
+         p_range, width = 8, height = 5)
+  cat("Saved range size plot to PDF\n")
+} else {
+  cat("\nNo extinct species in the single-run status files; skipping range size plot.\n")
+}
 
 
 ############################

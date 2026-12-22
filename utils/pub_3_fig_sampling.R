@@ -117,14 +117,23 @@ fig_retained_cells_3d <- function(retained,
                                   labels = FALSE,       # numbered site labels
                                   n_next = 8,
                                   label_top = 6,        # NULL: label every selected cell
-                                  label_ranks = c(21, 26),  # extra ranks to always include
-                                  # cells sharing one label (ranks listed before the name)
+                                  # The top cell of every country is always labelled
+                                  label_ranks = NULL,   # extra ranks to always include
+                                  # Cells sharing one label, by grid_id (ranks shift
+                                  # whenever the retained-cell set changes, so groups
+                                  # are keyed on cells, not ranks). Members that are
+                                  # not among the selected cells are ignored; their
+                                  # current ranks are listed before the name.
                                   label_groups = list(
-                                    "Yasuni National Park" = c(2, 3, 8, 9),
-                                    "Rio Urubu State Forest + BDFFP" = c(7, 11)),
+                                    "Yasuni National Park" = c(17793, 17617, 17442, 17792),
+                                    "Rio Urubu State Forest + BDFFP" = c(16292, 16290)),
                                   label_names = TRUE,  # TRUE: "rank. name" instead of rank only
                                   label_size = 2,
-                                  label_lift = 4) {    # label height above column, in organisms
+                                  label_lift = 4,      # label height above column, in organisms
+                                  # labels this close (matrix px) to an earlier one stack;
+                                  # wider in x because the text runs to the right
+                                  label_near = c(x = 200, y = 60),
+                                  label_step = 9) {    # extra lift per stacked label, in organisms
   cell_stats <- retained_cell_stats(retained, raw_completeness)
   ctx <- .map_context(cell_stats)
   bbox <- ctx$bbox
@@ -166,10 +175,11 @@ fig_retained_cells_3d <- function(retained,
 
   if (labels) {
     lab <- .label_table(cell_stats, n_next)
-    # Keep the highest-ranked cells overall (country tops can rank lower), plus
-    # any extra ranks and all members of label_groups
-    keep <- if (!is.null(label_top)) lab$rank <= label_top else logical(nrow(lab))
-    keep <- keep | lab$rank %in% c(label_ranks, unlist(label_groups))
+    # Keep the highest-ranked cells overall, every country's top cell (these
+    # can rank far lower), any extra ranks and all members of label_groups
+    keep <- if (!is.null(label_top)) lab$rank <= label_top else rep(TRUE, nrow(lab))
+    keep <- keep | lab$country_top | lab$rank %in% label_ranks |
+      lab$grid_id %in% unlist(label_groups)
     lab <- lab[keep, , drop = FALSE]
 
     # Map coordinates -> matrix indices (rows = x west to east, cols = y north to south)
@@ -183,7 +193,7 @@ fig_retained_cells_3d <- function(retained,
     lab$ent <- as.character(lab$rank)
     lab$grp_name <- NA_character_
     for (g in names(label_groups)) {
-      in_g <- lab$rank %in% label_groups[[g]]
+      in_g <- lab$grid_id %in% label_groups[[g]]
       lab$ent[in_g] <- g
       lab$grp_name[in_g] <- g
     }
@@ -203,10 +213,11 @@ fig_retained_cells_3d <- function(retained,
 
     # Stack labels vertically when they sit close to an earlier (higher-ranked) one
     near <- vapply(seq_len(nrow(ents)), function(i) {
-      sum(sqrt((ents$ax[seq_len(i - 1)] - ents$ax[i])^2 +
-                 (ents$ay[seq_len(i - 1)] - ents$ay[i])^2) < 40)
+      prev <- seq_len(i - 1)
+      sum(abs(ents$ax[prev] - ents$ax[i]) < label_near[["x"]] &
+            abs(ents$ay[prev] - ents$ay[i]) < label_near[["y"]])
     }, numeric(1))
-    ents$z <- ents$h + label_lift + 5 * near
+    ents$z <- ents$h + label_lift + label_step * near
 
     zs <- 1 / height_per_organism
     for (i in seq_len(nrow(ents))) {
@@ -305,7 +316,9 @@ select_label_cells <- function(cell_stats, n_next = 8) {
     dplyr::arrange(rank) |>
     dplyr::slice_head(n = n_next)
 
-  dplyr::bind_rows(country_top, next_top) |> dplyr::arrange(rank)
+  dplyr::bind_rows(dplyr::mutate(country_top, country_top = TRUE),
+                   dplyr::mutate(next_top, country_top = FALSE)) |>
+    dplyr::arrange(rank)
 }
 
 # Cells to label with their "rank. name" text (shared by the 2D and 3D maps).
@@ -328,6 +341,9 @@ label_retained_cells <- function(plot, cell_stats, n_next = 8,
       data = lab, aes(X, Y, label = label), family = family, size = size,
       lineheight = 0.9, fill = ggplot2::alpha("white", 0.85),
       min.segment.length = 0, box.padding = 0.5, max.overlaps = Inf,
+      # extra repulsion and time: the dense Yasuni cluster otherwise leaves
+      # overlapping boxes
+      force = 3, max.time = 5, max.iter = 1e5,
       seed = 3871, inherit.aes = FALSE)
 }
 
@@ -366,7 +382,12 @@ RETAINED_CELL_SITES <- tibble::tribble(
   16290,    "richness_top",  "Western BDFFP, BR-174 / Ramal do Rio Branquinho",                       "user",
   6724,     "richness_top",  "Machu Picchu Historic Sanctuary",                                       "user",
   15347,    "richness_top",  "Confluence of Amazon and Napo Rivers",                                  "user",
-  # --- Top cell in each remaining country (not yet identified) ------------------------
+  16291,    "richness_top",  "BDFFP reserves",                                                        "user",
+  14816,    "richness_top",  "Allpahuayo-Mishana National Reserve",                                   "user",
+  # --- Top cell in each remaining country ---------------------------------------------
+  8692,     "country_top",   "Riberalta",                                                             "user",
+  22457,    "country_top",   "Iwokrama Forest",                                                       "user",
+  19952,    "country_top",   "San Carlos de Rio Negro",                                               "high",
   2191,     "country_top",   "Bosque de Helechos Gigantes",                                           "user",
   19640,    "country_top",   "Waiwoi Village, Rupununi",                                              "user",
   21766,    "country_top",   "Central Suriname Nature Reserve",                                       "user",
@@ -416,6 +437,11 @@ fig_sampling_retention <- function(pub,
 
   ret <- pub$summary |>
     filter(!organism_dir %in% exclude) |>
+    # Datasets with no cell filtering (e.g. birds_ranges) have no post-filter
+    # section: everything is retained, so post = pre (100%)
+    mutate(post_records = if_else(!filter_applied & is.na(post_records), pre_records, post_records),
+           post_cells   = if_else(!filter_applied & is.na(post_cells),   pre_cells,   post_cells),
+           post_species = if_else(!filter_applied & is.na(post_species), pre_species, post_species)) |>
     select(organism, starts_with("pre_"), starts_with("post_")) |>
     pivot_longer(-organism, names_to = c("stage", "metric"), names_sep = "_") |>
     pivot_wider(names_from = stage) |>
@@ -568,7 +594,17 @@ fig_cell_distributions <- function(pub,
     panel("animal_richness", "Species richness per cell") +
     plot_layout(guides = "collect") +
     plot_annotation(
-      caption = paste("Numbers under each column: grid cells before filtering",
-                      "(grey, all cells) and after (colour, retained cells).")) &
+      caption = paste0(
+        "Numbers under each column: grid cells before filtering",
+        " (grey, all cells) and after (colour, retained cells).",
+        # Figure 2 organisms that were never cell-filtered and so have no
+        # per-cell sampling data (e.g. Birds: range maps, no records)
+        if (length(no_cells <- setdiff(
+              intersect(gamma_treemap_organisms(pub)$organism,
+                        pub$summary$organism[!pub$summary$filter_applied]),
+              levels(dist$organism))))
+          paste0("\nNot shown (range-map data, no per-cell records or completeness): ",
+                 paste(no_cells, collapse = ", "), ".")
+        else "")) &
     theme(legend.position = "bottom")
 }

@@ -1374,19 +1374,26 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   #     total is not expected to be smaller than the value already estimated.
   res_pred$total_expected_lwr <- pmax(res_pred$total_expected_lwr,
                                       res_pred$best_estimate, na.rm = TRUE)
-  # (2) Cap the upper bound at a multiple of best_estimate (a liberal ceiling
-  #     given behavior seen in other simulations). Divergent / NA upper bounds
-  #     are treated as infinite and pulled down to the cap. Multiples chosen
-  #     from the simulation runs: TRUE = 5x; FALSE = 6x, the smallest
-  #     multiple keeping > 80% of runs' true richness inside the PI
-  #     (exact threshold 5.9856x; at 5.5x coverage drops to 78.9%).
+  # (2) Cap the upper bound at max(multiple x best_estimate,
+  #     total_expected_species) (a liberal ceiling given behavior seen in other
+  #     simulations). Divergent / NA upper bounds are treated as infinite and
+  #     pulled down to the cap. Multiples: TRUE = 5x; FALSE = 6x (chosen from
+  #     an earlier simulation set as the smallest multiple keeping > 80% of
+  #     runs' true richness inside the PI). The cap never falls below the
+  #     predicted total itself: with a plain multiple cap, runs whose total
+  #     exceeded it got an upper bound below their own estimate (11% of FALSE
+  #     runs, 19% of TRUE runs in the 2026-12-18 results). On those results the
+  #     max() rule raises baseline-truth PI coverage from 79.3% to 84.0%
+  #     (FALSE) and 56.1% to 63.9% (TRUE). Same rule as
+  #     extend_richness_from_sampling() in 2-ModellingAnimals (changed 2026-12-21).
   upr_cap_mult <- c("FALSE" = 6, "TRUE" = 5)
   for (fp in fp_levels) {
     cap_idx <- res_pred$fill_plants == fp
     upr_fp <- res_pred$total_expected_upr[cap_idx]
     upr_fp[is.na(upr_fp)] <- Inf
-    res_pred$total_expected_upr[cap_idx] <-
-      pmin(upr_fp, res_pred$best_estimate[cap_idx] * upr_cap_mult[[fp]])
+    upr_cap <- pmax(res_pred$best_estimate[cap_idx] * upr_cap_mult[[fp]],
+                    res_pred$total_expected_species[cap_idx], na.rm = TRUE)
+    res_pred$total_expected_upr[cap_idx] <- pmin(upr_fp, upr_cap)
   }
 
   n_bad <- sum(is.na(res_pred$total_expected_species))
@@ -1445,7 +1452,7 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
            color = "comp_spread",
            title = "Recovery of total expected species (signed-error model)",
            subtitle = paste0("Lines = 95% PI (lower \u2265 best_estimate; ",
-                             "upper capped at 6\u00d7/5\u00d7 (FALSE/TRUE) best_estimate); ",
+                             "upper capped at max(6\u00d7/5\u00d7 (FALSE/TRUE) best_estimate, total)); ",
                              "dashed = true richness (",
                              format(true_ref, big.mark = ","),
                              " species; runs with other truths excluded)")) +
@@ -1456,7 +1463,7 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   # (1) % of runs whose true richness falls inside the 95% PI,
   # (2) mean |best estimate - true| and (3) mean |PI lower bound - true|.
   # Note total_expected_lwr is constrained >= best_estimate and the TRUE
-  # upper bound is capped at 6x (FALSE) / 5x (TRUE) best_estimate, so
+  # upper bound is capped at max(6x (FALSE) / 5x (TRUE) best_estimate, total), so
   # coverage reflects those constraints. Baseline-truth runs only (see above).
   sdat <- res_pred[is_base_truth &
                      is.finite(res_pred$total_expected_species) &

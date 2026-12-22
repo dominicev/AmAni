@@ -21,19 +21,37 @@ fig_gamma_uncertainty_treemap <- function(pub,
                                           sil_max_w    = 0.45,
                                           width_mm     = PUB_SETTINGS$fig_width_double,
                                           min_text_pt  = 4,
-                                          max_text_pt  = 14) {
+                                          max_text_pt  = 14,
+                                          hymenoptera_ratios = PUB_SETTINGS$hymenoptera_ratios) {
+  # Same Hymenoptera handling as fig_gamma_treemap() (ants, bees and
+  # ratio-based Other Hymenoptera), so both figures show the same organisms
+  if (!is.null(hymenoptera_ratios))
+    pub <- apply_hymenoptera_ratios(pub, hymenoptera_ratios, organism_col, range_cols)
   if (is.null(organisms)) {
     organisms <- gamma_treemap_organisms(pub, organism_col)
   } else if (is.character(organisms)) {
     organisms <- tibble::tibble(organism = organisms, starred = FALSE)
   }
 
-  d <- pub$summary |>
+  d_all <- pub$summary |>
     dplyr::inner_join(organisms, by = "organism") |>
     dplyr::left_join(pub$organisms, by = c("organism_dir", "organism")) |>
     dplyr::mutate(min_est = .data[[range_cols[1]]],
                   max_est = .data[[range_cols[2]]],
-                  total   = max_est - min_est) |>
+                  total   = max_est - min_est)
+  # Organisms that can't get a tile: no upper bound (the model's prediction
+  # interval allows unlimited richness, reported as NA) or no range at all
+  no_upper <- d_all$organism[!is.na(d_all$min_est) & is.na(d_all$max_est)]
+  no_range <- d_all$organism[!is.na(d_all$total) & d_all$total <= 0]
+  omitted <- c(
+    if (length(no_upper)) paste0("No upper bound (unbounded richness estimate): ",
+                                 paste(no_upper, collapse = ", "), "."),
+    if (length(no_range)) paste0("No uncertainty range (minimum = maximum): ",
+                                 paste(no_range, collapse = ", "), "."))
+  if (length(omitted))
+    message("fig_gamma_uncertainty_treemap(): not drawn. ", paste(omitted, collapse = " "))
+
+  d <- d_all |>
     dplyr::filter(!is.na(total), total > 0) |>
     dplyr::arrange(dplyr::desc(total)) |>
     dplyr::mutate(uuid = unname(PHYLOPIC_UUIDS[ORGANISM_PHYLOPIC[organism]]))
@@ -103,7 +121,12 @@ fig_gamma_uncertainty_treemap <- function(pub,
                 family = AMANI_FONT, colour = "grey30", vjust = 1)
   }
 
-  p + geom_rect(data = d,
-                aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-                fill = NA, colour = "white", linewidth = 0.5)
+  p <- p + geom_rect(data = d,
+                     aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+                     fill = NA, colour = "white", linewidth = 0.5)
+  if (length(omitted))
+    p <- p + labs(caption = paste(c("Not shown:", omitted), collapse = "\n")) +
+      theme(plot.caption = element_text(family = AMANI_FONT, size = 7, hjust = 0,
+                                        colour = "grey30"))
+  p
 }

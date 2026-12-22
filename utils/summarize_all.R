@@ -1203,6 +1203,16 @@ plot_spatial_extent_overlap(include = if (!is.null(include)) include else NULL,
                             output_dir = output_dir, save_pdf = TRUE)
 
 
+# --- 7. Extinction vs range-size distribution shift -------------------------
+# % of simulated species extinct against delta_meanlog and ratio_sdlog
+# (utils/fig_extinction_shape.R).
+
+message("\n--- Generating extinction vs lognormal shape figure ---")
+tryCatch(plot_extinction_vs_lognormal_shape(organisms, output_dir, summary_dir, timestamp),
+         error = function(e) warning("extinction vs lognormal shape figure failed: ",
+                                     conditionMessage(e), call. = FALSE))
+
+
 # --- Print summary to console -----------------------------------------------
 
 message("\n=== Cross-organism Summary ===")

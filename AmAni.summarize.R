@@ -19,6 +19,7 @@
 #   summarize_all.R       summarize_all()
 #   summarize_organism.R  summarize_organism()
 #   standalone_figs.R     plot_spatial_extent_overlap(), compile_workflow_diagram()
+#   fig_extinction_shape.R plot_extinction_vs_lognormal_shape(): % extinct vs delta_meanlog / ratio_sdlog
 #   pub_0_settings.R      publication figures: PUB_SETTINGS
 #   pub_1_collect.R       publication figures: data collectors
 #   pub_2_style.R         publication figures: theme, palettes, map layers
@@ -39,6 +40,7 @@ source("utils/func_report_plots.R")
 source("utils/summarize_all.R")
 source("utils/summarize_organism.R")
 source("utils/standalone_figs.R")
+source("utils/fig_extinction_shape.R")
 
 source("utils/pub_0_settings.R")
 source("utils/pub_1_collect.R")

@@ -203,7 +203,7 @@ check_status("hemiptera")
 run_animal_model("hemiptera", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.5,
+                 min_completeness = 0.35,
                  min_occurrences=5,
                  min_richness=30,
                  
@@ -263,9 +263,9 @@ check_status("moths")
 run_animal_model("moths", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.4,
+                 min_completeness = 0.35,
                  min_occurrences=30,
-                 min_richness=50,
+                 min_richness=40,
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fill_plants = FALSE,
                  useSamplingExtension=TRUE,
@@ -528,19 +528,40 @@ print("=== Completed run_animal_model: bees ===")
 
 
 # --- Flies (GBIF, zip) ---
+# ###NOTE: these parameters result in a severe underestimate of diptera richness
+# check_status("flies")
+# run_animal_model("flies", clean = FALSE, redo = FALSE,
+#                   = "balanced",
+#                  completenessMethod ="Chao1",
+#                  min_completeness = 0.0,
+#                  min_richness = 1,
+#                  
+#                  fill_plants = FALSE,
+#                  useSamplingExtension=TRUE,
+#                  gammaErrorType = "narrow",
+#                  fill_animals = FALSE,
+#                  fix_taxon_names = FALSE,
+#                  simulateNCores=coresNow,
+#                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
+#                  fit_params = c("amplitude", "meanlog","sdlog" ),
+#                  data_file = "data/flies/0060830-260226173443078_cleaned_taxaFixed.csv")
+# print("=== Completed run_animal_model: flies ===")
+
+
 check_status("flies")
-run_animal_model("flies", clean = FALSE, redo = FALSE,
-                 animalFilterType = "balanced",
+run_animal_model("flies", clean = FALSE, redo = FALSE, 
+                 animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
-                 min_completeness = 0.35,
-                 min_richness = 80,
-                 
+                 min_completeness = 0.15,
+                 min_occurrences=5,
+                 min_richness=30,
                  fill_plants = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
                  fix_taxon_names = FALSE,
                  simulateNCores=coresNow,
+                 simulate_ranges = "SkipUpper",
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
                  data_file = "data/flies/0060830-260226173443078_cleaned_taxaFixed.csv")
@@ -678,7 +699,7 @@ print("=== Completed run_animal_model: Orthoptera ===")
 # --- Ants combined (GBIF, zip) ---
 check_status("ants_combined")
 run_animal_model("ants_combined", clean = FALSE, redo = FALSE,
-                 fill_plants = FALSE,
+                 fill_plants = TRUE, #turning this on to narrow its uncertainty, otherwise it baloons the uncertainty for other hymenoptera
                  animalFilterType = "extraStrict", # 2026-12-03: was "strict"; extraStrict applies the filter even if < 30 cells remain
                  completenessMethod ="Chao1",
                  min_completeness = 0.7,
@@ -702,7 +723,7 @@ run_animal_model("bees_combined", clean = FALSE, redo = FALSE,
                  min_completeness = 0.55,
                  min_occurrences = 40,
                  min_richness = 25,
-                 fill_plants = FALSE,
+                 fill_plants = TRUE, #turning this on to narrow its uncertainty, otherwise it baloons the uncertainty for other hymenoptera
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
@@ -1061,6 +1082,7 @@ for (organism in extinction_model_organisms) {
 # =============================================================================
 # Summaries
 # =============================================================================
+source("AmAni.manager.R")  # reload the pipeline functions (rm removed them)
 source("AmAni.summarize.R")
 
 
@@ -1086,7 +1108,7 @@ summarize_organism("termites")
 summarize_organism("Mantodea")
 #
 #summarize_organism("Miridae")
-summarize_organism("ants_curated")
+#summarize_organism("ants_curated")   # no ants_curated models are run, so there is nothing to summarize
 summarize_organism("ants_combined")
 summarize_organism("bees_combined")
 
