@@ -4,29 +4,44 @@
 # (results/p_new_param_plots/Combined figure2.v1.21Aug26.png) for the
 # 2026-12-18 simulation round. Same panels and style (green = accurate to red =
 # inaccurate gradient, boxes with dashed median and thick mean, linear fit for
-# continuous variables, grey = underestimate, white = overestimate).
-# Accuracy = SURROGATE absolute proportional error |best_estimate / truth - 1|
-# (abs_prop_error of 5-IDParamSens.2.R); the sampling extension is not shown.
+# continuous variables, grey = underestimate, white = overestimate), with a
+# semi-transparent white grid drawn over the gradient so values can be read off.
 #
-# Changes in the tests since the August figure, and how the panels follow them:
-#   * Range filling, filling combinations and log-normal fit parameters: same
-#     one-factor-at-a-time design. Each panel holds the OTHER settings at their
-#     baseline (5-IDParamSens.2.R's balance_focal(): fill_plants = FALSE,
-#     fill_animals = FALSE, fit_params = all three, no completeness floor), so
-#     every level is compared on the same samples.
-#   * Filtering by plant completeness: dropped from the tests (it cannot change
-#     the estimate). Its panel is replaced by a note.
-#   * Animal site completeness: now the Chao1 completeness the model itself
-#     computes from the record counts (abundance-based samples), not the true
-#     completeness. Shown for the baseline-setting rows (one row per sample).
-#   * Filtering by animal completeness / number of cells filtered: the floors
-#     are now Chao1 floors (0.3, 0.5, 0.7, 0.9) applied to cells with enough
-#     records (completeness sweep of AmAni.testParamsSim.R).
+# Two versions of the figure, both on the PROPORTIONAL error of the SURROGATE
+# estimate (the sampling extension is not shown):
+#   abs_prop_error     |best_estimate / truth - 1|  (unsigned; gradient green at 0)
+#   signed_prop_error   best_estimate / truth - 1   (negative = underestimate;
+#                       gradient green at 0, red at large |error| either way;
+#                       dashed line at 0)
+#
+# fill_plants: both levels are shown wherever they are evenly represented.
+# pair_samples() keeps only samples run at BOTH fill_plants levels (and, for
+# categorical settings, at every level of the setting), so each treatment level
+# holds the same samples under both fill_plants values. Circles = fill_plants
+# FALSE, triangles = TRUE. The completeness sweep was run with fill_plants =
+# FALSE only (AmAni.testParamsSim.R), so those two panels hold FALSE only.
+#
+# Panels (2 x 3):
+#   * Animal & plant range filling (the four fill_plants x fill_animals
+#     combinations). The separate animal-filling and plant-filling panels of the
+#     earlier version are dropped: both are contained in this panel.
 #   * Sampling evenness: variedSiteEvenness samples, baseline settings.
+#   * Animal site completeness: the Chao1 completeness the model computes from
+#     the record counts. Baseline settings.
+#   * Filtering by animal completeness / number of cells filtered: Chao1 floors
+#     (0.3, 0.5, 0.7, 0.9) applied to cells with enough records (completeness
+#     sweep of AmAni.testParamsSim.R).
+#   * Log-normal fit parameters.
+# Every panel holds the OTHER settings at their baseline (balance_focal():
+# fill_animals = FALSE, fit_params = all three, no completeness floor).
+# Filtering by plant completeness is not shown: it was dropped from the tests
+# (2026-12-17) because it cannot change the estimate, and no other run_animal_model
+# setting was tested in this round (AmAni.testParamsSim.R, sim_setting_axes).
 #
 # Output (5-SensitivityTesting/results/p_significant_effects/):
-#   sim_parameter_effects.png / .pdf / .svg
-#   sim_parameter_effects_stats.csv   n and test statistics of every panel
+#   sim_parameter_effects_abs_prop_error.png / .pdf / .svg
+#   sim_parameter_effects_signed_prop_error.png / .pdf / .svg
+#   sim_parameter_effects_stats.csv   n and test statistics of every panel x DV
 #
 # Usage (from the project root, after 5-IDParamSens.2.R):
 #   Rscript 5-SensitivityTesting/scripts/9-PlotParameterEffects.R
@@ -50,11 +65,14 @@ out_dir <- file.path(res_dir, "p_significant_effects")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 # ── Data ────────────────────────────────────────────────────────────────────────
-d <- fread(file.path(res_dir, "p_df_analysis.csv"), na.strings = c("", "NA"))
-d <- d[!is.na(abs_prop_error)]
-d[, y := abs_prop_error]
-d[, direction := factor(fifelse(bias_prop < 1, "under", "over"), levels = c("under", "over"))]
-for (v in c("fill_plants", "fill_animals")) d[, (v) := as.character(as.logical(get(v)))]
+d_all <- fread(file.path(res_dir, "p_df_analysis.csv"), na.strings = c("", "NA"))
+d_all <- d_all[!is.na(abs_prop_error)]
+d_all[, direction := factor(fifelse(bias_prop < 1, "under", "over"), levels = c("under", "over"))]
+d_all[, signed_prop_error := bias_prop - 1]                       # (estimate - truth) / truth
+for (v in c("fill_plants", "fill_animals")) d_all[, (v) := as.character(as.logical(get(v)))]
+# fill_plants of the run, for the point shape. The completeness-sweep rows carry
+# NA settings in the table but were run with fill_plants = FALSE.
+d_all[, fp_run := fifelse(is.na(fill_plants) & !is.na(completeness_floor), "FALSE", fill_plants)]
 
 # Baseline of the one-factor-at-a-time settings (5-IDParamSens.2.R)
 baseline <- list(fill_plants = "FALSE", fill_animals = "FALSE",
@@ -71,132 +89,262 @@ balance_focal <- function(data, focal, verbose = TRUE) {
   for (ax in setdiff(names(baseline), focal)) {
     keep <- keep & (if (is.na(baseline[[ax]])) is.na(data[[ax]]) else data[[ax]] %in% baseline[[ax]])
   }
-  if (verbose) message("  [balance] ", paste(focal, collapse = " x "), ": ", sum(keep), " rows")
+  if (verbose) message("  [balance] ", if (length(focal)) paste(focal, collapse = " x ") else "baseline",
+                       ": ", sum(keep), " rows")
   data[keep]
 }
 
-# ── Panel data ──────────────────────────────────────────────────────────────────
-d_base  <- balance_focal(d, character(0))                       # all settings at baseline
-d_sweep <- d[!is.na(completeness_floor)]                        # Chao1 completeness sweep
-message("  baseline rows: ", nrow(d_base), "; completeness-sweep rows: ", nrow(d_sweep))
+#' Keep samples present at every fill_plants level (and every treatment level)
+#'
+#' Makes fill_plants evenly represented across the treatment levels of a panel:
+#' a sample is kept only if it has exactly one row for every fill_plants level
+#' in dd (by_x = FALSE) or for every fill_plants x treatment combination
+#' (by_x = TRUE, for categorical settings run on the same samples).
+#'
+#' @param dd data.table with input_file, fill_plants and x.
+#' @param by_x Logical. Also require every level of x. Default FALSE.
+#' @param verbose Logical. Default TRUE.
+#' @return Subset of dd.
+pair_samples <- function(dd, by_x = FALSE, verbose = TRUE) {
+  dd <- copy(dd)[, combo_key := if (by_x) paste(fill_plants, x) else fill_plants]
+  n_need <- uniqueN(dd$combo_key)
+  cover  <- dd[, .(n_combo = uniqueN(combo_key), n_row = .N), by = input_file]
+  keep_files <- cover[n_combo == n_need & n_row == n_need, input_file]
+  out <- dd[input_file %in% keep_files][, combo_key := NULL]
+  # Balance check: every treatment level holds the same number of rows per
+  # fill_plants level it contains (a level that IS a fill_plants value, as in
+  # the filling-combination panel, contains only one), and both levels have the
+  # same total.
+  tab <- table(as.character(out$x), out$fill_plants)
+  uneven_level <- apply(tab, 1, function(r) length(unique(r[r > 0])) > 1)
+  if (ncol(tab) > 1 && (any(uneven_level) || length(unique(colSums(tab))) > 1)) {
+    warning("fill_plants is not balanced across treatment levels after pairing.", call. = FALSE)
+  }
+  if (verbose) message("    [pair] ", length(keep_files), " of ", nrow(cover), " samples kept; rows per fill_plants: ",
+                       paste(names(table(out$fill_plants)), table(out$fill_plants), sep = " = ", collapse = ", "))
+  out
+}
 
-d_fa <- balance_focal(d, "fill_animals")
-d_fa[, x := factor(fifelse(fill_animals == "TRUE", "True", "False"), levels = c("False", "True"))]
-d_fp <- balance_focal(d, "fill_plants")
-d_fp[, x := factor(fifelse(fill_plants == "TRUE", "True", "False"), levels = c("False", "True"))]
-d_fi <- balance_focal(d, c("fill_plants", "fill_animals"))
-d_fi[, x := factor(paste(fill_plants, fill_animals),
-                   levels = c("FALSE FALSE", "FALSE TRUE", "TRUE FALSE", "TRUE TRUE"),
-                   labels = c("None", "Animals", "Plants", "Animals\n& Plants"))]
-d_fit <- balance_focal(d, "fit_params")
-d_fit[, x := factor(fit_params,
-                    levels = c("amplitude", "amplitude, meanlog", "amplitude, meanlog, sdlog", "amplitude, sdlog"),
-                    labels = c("Amplitude", "Amplitude,\nmean", "Amplitude,\nmean, S.D.", "Amplitude,\nS.D."))]
-d_even <- d_base[organism_group == "variedSiteEvenness"][, x := as.numeric(sampling_evenness)]
-d_comp <- copy(d_base)[, x := comp_mean]
-d_floor <- copy(d_sweep)[, x := completeness_floor]
-d_nfilt <- copy(d_sweep)[, x := n_cells_filtered]
+# ── DV versions ─────────────────────────────────────────────────────────────────
+dv_versions <- list(
+  abs_prop_error    = list(col = "abs_prop_error", signed = FALSE,
+                           ylab = "Absolute proportional error"),
+  signed_prop_error = list(col = "signed_prop_error", signed = TRUE,
+                           ylab = "Signed proportional error"))
 
 # ── Panel style (as 8-PlotSignificantEffects.R) ─────────────────────────────────
 grad_cols <- c("#00ff2c", "#00fbff", "#9d01ff", "#ff0000")
-grad <- c(colorRampPalette(grad_cols[1:2])(50), colorRampPalette(grad_cols[2:3])(100)[-1],
-          colorRampPalette(grad_cols[3:4])(51)[-1])
-grad <- matrix(rev(adjustcolor(grad, alpha.f = 0.5)), ncol = 1)
-bg <- annotation_raster(grad, xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf, interpolate = TRUE)
+grad_ramp <- c(colorRampPalette(grad_cols[1:2])(50), colorRampPalette(grad_cols[2:3])(100)[-1],
+               colorRampPalette(grad_cols[3:4])(51)[-1])          # green (exact) -> red
+
+#' Accuracy gradient behind a panel
+#'
+#' Unsigned: green at the bottom of the axis (0) to red at the top.
+#' Signed: colour follows |error|, green at 0 and red at the largest |limit|.
+#'
+#' @param y_lim Numeric length-2 y limits of the panel.
+#' @param signed Logical. Signed error axis.
+#' @param n Integer. Raster resolution.
+#' @return annotation_raster layer.
+bg_layer <- function(y_lim, signed, n = 400) {
+  ys  <- seq(y_lim[2], y_lim[1], length.out = n)              # raster row 1 = top
+  mag <- if (signed) abs(ys) / max(abs(y_lim)) else (ys - y_lim[1]) / diff(y_lim)
+  col <- grad_ramp[pmin(length(grad_ramp), floor(mag * (length(grad_ramp) - 1)) + 1)]
+  annotation_raster(matrix(adjustcolor(col, alpha.f = 0.5), ncol = 1),
+                    xmin = -Inf, xmax = Inf, ymin = y_lim[1], ymax = y_lim[2], interpolate = TRUE)
+}
 dir_fill <- scale_fill_manual(values = c(under = "grey45", over = "white"),
                               labels = c(under = "Under-estimated gamma richness",
                                          over = "Over-estimated gamma richness"),
                               name = NULL, drop = FALSE)
+fp_shape <- scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 24),
+                               labels = c("FALSE" = "Plant ranges not filled",
+                                          "TRUE" = "Plant ranges filled"),
+                               name = NULL, drop = FALSE)
 panel_theme <- theme_minimal(base_size = 11) +
   theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 14, lineheight = 0.9),
         axis.title.x = element_text(size = 12), axis.title.y = element_blank(),
         axis.text = element_text(size = 8, colour = "grey40"),
-        panel.grid = element_line(colour = "white", linewidth = 0.3),
+        panel.grid = element_blank(),            # replaced by grid_layers() over the gradient
         legend.position = "none")
-y_max <- max(d$y) * 1.12          # one y-scale for every panel
-panel_stats <- list()
+
+#' Semi-transparent white grid drawn as layers on top of the gradient
+#'
+#' The theme grid sits below the gradient raster and is hidden by it, so the
+#' grid is drawn as hline / vline layers between the gradient and the data.
+#' Minor lines fall halfway between major breaks.
+#'
+#' @param y_breaks Numeric. Major y breaks (also passed to the y scale).
+#' @param x_breaks Numeric or NULL. Major x breaks of a continuous x axis; NULL
+#'   for categorical axes (horizontal lines only).
+#' @param alpha_major,alpha_minor Opacity of the white lines.
+#' @return List of ggplot layers.
+grid_layers <- function(y_breaks, x_breaks = NULL, alpha_major = 0.6, alpha_minor = 0.3) {
+  mid <- function(b) if (length(b) > 1) head(b, -1) + diff(b) / 2 else numeric(0)
+  major <- adjustcolor("white", alpha_major)
+  minor <- adjustcolor("white", alpha_minor)
+  out <- list(geom_hline(yintercept = mid(y_breaks), colour = minor, linewidth = 0.25),
+              geom_hline(yintercept = y_breaks, colour = major, linewidth = 0.45))
+  if (!is.null(x_breaks)) {
+    out <- c(out, list(geom_vline(xintercept = mid(x_breaks), colour = minor, linewidth = 0.25),
+                       geom_vline(xintercept = x_breaks, colour = major, linewidth = 0.45)))
+  }
+  out
+}
+
+#' Breaks inside a range (the breaks ggplot would choose by default)
+#' @param lim Numeric length-2 limits.
+#' @return Numeric breaks within lim.
+inner_breaks <- function(lim) {
+  b <- scales::breaks_extended(n = 5)(lim)
+  b[b >= lim[1] & b <= lim[2]]
+}
+
+#' Background, grid and (signed axis) zero line shared by every panel
+#' @param ctx List with y_lim and signed.
+#' @param x_breaks Passed to grid_layers().
+#' @return List of ggplot layers.
+panel_base <- function(ctx, x_breaks = NULL) {
+  out <- c(list(bg_layer(ctx$y_lim, ctx$signed)), grid_layers(inner_breaks(ctx$y_lim), x_breaks))
+  if (ctx$signed) out <- c(out, list(geom_hline(yintercept = 0, linetype = "dashed",
+                                                colour = "grey20", linewidth = 0.5)))
+  out
+}
 
 #' Box panel for a categorical setting (one-way ANOVA in the label)
-box_panel <- function(dd, title, xlab, key) {
-  a  <- anova(lm(y ~ x, data = dd))
+#'
+#' @param dd data.table with x (factor), y, direction and fp_run.
+#' @param title,xlab Panel title and x-axis label.
+#' @param key Panel id for the stats table.
+#' @param ctx List with dv, y_lim and signed (one DV version).
+#' @return list(plot, stats).
+box_panel <- function(dd, title, xlab, key, ctx) {
+  a   <- anova(lm(y ~ x, data = dd))
   eta <- a[["Sum Sq"]][1] / sum(a[["Sum Sq"]])
-  panel_stats[[key]] <<- data.table(panel = key, type = "anova", n = nrow(dd), eta2 = eta,
-                                    F_value = a[["F value"]][1], p_value = a[["Pr(>F)"]][1],
-                                    slope = NA_real_, r2 = NA_real_)
+  st  <- data.table(dv = ctx$dv, panel = key, type = "anova", n = nrow(dd),
+                    fill_plants = paste(sort(unique(dd$fp_run)), collapse = "+"), eta2 = eta,
+                    F_value = a[["F value"]][1], p_value = a[["Pr(>F)"]][1],
+                    slope = NA_real_, r2 = NA_real_)
   lab <- sprintf("eta2 = %.3f,  p = %s  |  n = %d", eta, format.pval(a[["Pr(>F)"]][1], digits = 2), nrow(dd))
-  ggplot(dd, aes(x, y)) + bg +
+  p <- ggplot(dd, aes(x, y)) + panel_base(ctx) +
     geom_boxplot(fill = "white", colour = "grey20", outlier.shape = NA, width = 0.6, fatten = 0) +
     stat_summary(fun = median, geom = "crossbar", width = 0.6, linetype = "dashed", linewidth = 0.6, fatten = 1) +
     stat_summary(fun = mean, geom = "crossbar", width = 0.3, linewidth = 1.1, fatten = 1) +
-    geom_jitter(aes(fill = direction), shape = 21, colour = "grey15", width = 0.15, height = 0,
+    geom_jitter(aes(fill = direction, shape = fp_run), colour = "grey15", width = 0.15, height = 0,
                 size = 1.4, alpha = 0.7) +
     annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
              fill = adjustcolor("white", 0.6), label = lab) +
-    dir_fill + coord_cartesian(ylim = c(0, y_max), expand = FALSE, xlim = c(0.4, nlevels(dd$x) + 0.6)) +
+    dir_fill + fp_shape + scale_y_continuous(breaks = inner_breaks(ctx$y_lim)) +
+    coord_cartesian(ylim = ctx$y_lim, expand = FALSE, xlim = c(0.4, nlevels(dd$x) + 0.6)) +
     labs(title = title, x = xlab) + panel_theme
+  list(plot = p, stats = st)
 }
 
 #' Scatter panel for a continuous variable (bivariate linear fit in the label)
-lm_panel <- function(dd, title, xlab, key) {
+#'
+#' @inheritParams box_panel
+#' @return list(plot, stats).
+lm_panel <- function(dd, title, xlab, key, ctx) {
   dd <- dd[!is.na(x)]
   sm <- summary(lm(y ~ x, data = dd))
-  panel_stats[[key]] <<- data.table(panel = key, type = "lm", n = nrow(dd), eta2 = sm$r.squared,
-                                    F_value = sm$fstatistic[1], p_value = coef(sm)[2, 4],
-                                    slope = coef(sm)[2, 1], r2 = sm$r.squared)
+  st <- data.table(dv = ctx$dv, panel = key, type = "lm", n = nrow(dd),
+                   fill_plants = paste(sort(unique(dd$fp_run)), collapse = "+"), eta2 = sm$r.squared,
+                   F_value = sm$fstatistic[1], p_value = coef(sm)[2, 4],
+                   slope = coef(sm)[2, 1], r2 = sm$r.squared)
   lab <- sprintf("slope = %s,  R2 = %.3f,  p = %s  |  n = %d", signif(coef(sm)[2, 1], 3), sm$r.squared,
                  format.pval(coef(sm)[2, 4], digits = 2), nrow(dd))
-  ggplot(dd, aes(x, y)) + bg +
+  x_lim <- range(dd$x) + c(-1, 1) * 0.04 * diff(range(dd$x))
+  x_br  <- inner_breaks(x_lim)
+  p <- ggplot(dd, aes(x, y)) + panel_base(ctx, x_br) +
     geom_smooth(method = "lm", formula = y ~ x, colour = "black", fill = "grey40", alpha = 0.35, linewidth = 0.7) +
-    geom_point(aes(fill = direction), shape = 21, colour = "grey15", size = 1.6, alpha = 0.8) +
+    geom_point(aes(fill = direction, shape = fp_run), colour = "grey15", size = 1.6, alpha = 0.8) +
     annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
              fill = adjustcolor("white", 0.6), label = lab) +
-    dir_fill + coord_cartesian(ylim = c(0, y_max), expand = FALSE,
-                               xlim = range(dd$x) + c(-1, 1) * 0.04 * diff(range(dd$x))) +
+    dir_fill + fp_shape + scale_y_continuous(breaks = inner_breaks(ctx$y_lim)) +
+    scale_x_continuous(breaks = x_br) +
+    coord_cartesian(ylim = ctx$y_lim, expand = FALSE, xlim = x_lim) +
     labs(title = title, x = xlab) + panel_theme
+  list(plot = p, stats = st)
 }
 
-note_panel <- function(title, text) {
-  ggplot() + annotate("text", x = 0.5, y = 0.5, label = text, size = 3.6, colour = "grey30", lineheight = 1) +
-    xlim(0, 1) + ylim(0, 1) + labs(title = title, x = " ") + panel_theme +
-    theme(axis.text = element_blank(), panel.grid = element_blank())
+# ── Panel data (identical for both DV versions) ─────────────────────────────────
+message("Panel data ...")
+d_sweep <- d_all[!is.na(completeness_floor)]                      # Chao1 completeness sweep (fill_plants = FALSE)
+d_fi <- balance_focal(d_all, c("fill_plants", "fill_animals"))
+d_fi[, x := factor(paste(fill_plants, fill_animals),
+                   levels = c("FALSE FALSE", "FALSE TRUE", "TRUE FALSE", "TRUE TRUE"),
+                   labels = c("None", "Animals", "Plants", "Animals\n& Plants"))]
+d_fi <- pair_samples(d_fi, by_x = TRUE)
+d_fit <- balance_focal(d_all, c("fit_params", "fill_plants"))
+d_fit[, x := factor(fit_params,
+                    levels = c("amplitude", "amplitude, meanlog", "amplitude, meanlog, sdlog", "amplitude, sdlog"),
+                    labels = c("Amplitude", "Amplitude,\nmean", "Amplitude,\nmean, S.D.", "Amplitude,\nS.D."))]
+d_fit <- pair_samples(d_fit, by_x = TRUE)
+d_base_fp <- balance_focal(d_all, "fill_plants")                  # baseline settings, both fill_plants levels
+d_even  <- pair_samples(d_base_fp[organism_group == "variedSiteEvenness"][, x := as.numeric(sampling_evenness)])
+d_comp  <- pair_samples(copy(d_base_fp)[!is.na(comp_mean)][, x := comp_mean])
+d_floor <- copy(d_sweep)[, x := completeness_floor]
+d_nfilt <- copy(d_sweep)[, x := n_cells_filtered]
+
+#' Build, draw and save one version of the figure
+#'
+#' @param dv_name Name in dv_versions ("abs_prop_error" or "signed_prop_error").
+#' @param verbose Logical. Default TRUE.
+#' @return data.table of panel statistics (with the DV name).
+plot_parameter_effects <- function(dv_name, verbose = TRUE) {
+  dv_spec <- dv_versions[[dv_name]]
+  if (verbose) message("== ", dv_name, " ==")
+  set_y <- function(dd) copy(dd)[, y := as.numeric(get(dv_spec$col))]
+
+  # One y-scale for every panel, from the rows the panels show
+  y_all <- unlist(lapply(list(d_fi, d_fit, d_even, d_comp, d_floor, d_nfilt), `[[`, dv_spec$col))
+  y_lim <- if (dv_spec$signed) {
+    span <- diff(range(y_all))
+    c(min(y_all) - 0.04 * span, max(y_all) + 0.15 * span)
+  } else c(0, max(y_all) * 1.12)
+  ctx <- list(dv = dv_name, y_lim = y_lim, signed = dv_spec$signed)
+
+  panels <- list(
+    box_panel(set_y(d_fi),    "Animal & Plant\nFilling", "Range filling combinations", "fill_interaction", ctx),
+    lm_panel(set_y(d_even),   "Sampling\nEvenness", "Sampling evenness", "sampling_evenness", ctx),
+    lm_panel(set_y(d_comp),   "Animal Site\nCompleteness", "Mean Chao1 cell completeness", "comp_mean", ctx),
+    lm_panel(set_y(d_floor),  "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor", ctx),
+    lm_panel(set_y(d_nfilt),  "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered", ctx),
+    box_panel(set_y(d_fit),   "Model Fitting\nParameters", "Log-normal fit parameters", "fit_params", ctx))
+
+  # ── Assemble (2 x 3, row labels on the left) ──
+  grobs <- lapply(panels, function(pn) ggplotGrob(pn$plot))
+  row_grobs <- lapply(1:2, function(k) {
+    ylab <- textGrob(dv_spec$ylab, rot = 90, gp = gpar(fontsize = 15))
+    arrangeGrob(grobs = c(list(ylab), grobs[(3 * k - 2):(3 * k)]), nrow = 1,
+                widths = unit.c(unit(1, "cm"), rep(unit(1, "null"), 3)))
+  })
+  leg_dat <- data.frame(x = 1:2, y = 1, direction = factor(c("under", "over"), levels = c("under", "over")),
+                        fp_run = c("FALSE", "TRUE"))
+  leg_plot <- ggplot(leg_dat, aes(x, y, fill = direction, shape = fp_run)) +
+    geom_point(size = 5, stroke = 1.2) + dir_fill + fp_shape +
+    guides(fill  = guide_legend(order = 1, override.aes = list(shape = 21, size = 5)),
+           shape = guide_legend(order = 2, override.aes = list(fill = "grey70", size = 4))) +
+    theme_void() + theme(legend.position = "bottom", legend.box = "horizontal",
+                         legend.text = element_text(face = "bold", size = 12),
+                         legend.spacing.x = unit(1, "cm"))
+  leg <- gtable::gtable_filter(ggplotGrob(leg_plot), "guide-box")
+  fig <- arrangeGrob(grobs = c(row_grobs, list(leg)), ncol = 1,
+                     heights = unit.c(rep(unit(1, "null"), 2), unit(1.1, "cm")))
+
+  w <- 1 / 2.54 + 3 * 4.2; h <- 2 * 4.3 + 0.5
+  for (ext in c("png", "pdf", "svg")) {
+    f <- file.path(out_dir, paste0("sim_parameter_effects_", dv_name, ".", ext))
+    switch(ext,
+           png = png(f, width = w, height = h, units = "in", res = 150),
+           pdf = cairo_pdf(f, width = w, height = h),
+           svg = svglite::svglite(f, width = w, height = h))
+    grid.newpage(); grid.draw(fig); invisible(dev.off())
+  }
+  if (verbose) message("  wrote ", file.path(out_dir, paste0("sim_parameter_effects_", dv_name, ".png / .pdf / .svg")))
+  rbindlist(lapply(panels, `[[`, "stats"))
 }
 
-panels <- list(
-  box_panel(d_fa,  "Animal Range Filling", "Animal ranges filled", "fill_animals"),
-  box_panel(d_fp,  "Plant Range Filling",  "Plant ranges filled",  "fill_plants"),
-  box_panel(d_fi,  "Animal & Plant Filling", "Range filling combinations", "fill_interaction"),
-  lm_panel(d_even, "Sampling Evenness", "Sampling evenness", "sampling_evenness"),
-  lm_panel(d_comp, "Animal Site\nCompleteness", "Mean Chao1 cell completeness", "comp_mean"),
-  note_panel("Filtering by\nPlant Completeness",
-             "Removed from the tests:\nfiltering plant cells by\ncompleteness cannot change\nthe surrogate estimate"),
-  lm_panel(d_floor, "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor"),
-  lm_panel(d_nfilt, "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered"),
-  box_panel(d_fit, "Model Fitting Parameters", "Log-normal fit parameters", "fit_params"))
-
-# ── Assemble (3 x 3, row labels on the left) ────────────────────────────────────
-grobs <- lapply(panels, ggplotGrob)
-row_grobs <- lapply(1:3, function(k) {
-  ylab <- textGrob("Absolute proportional error", rot = 90, gp = gpar(fontsize = 15))
-  arrangeGrob(grobs = c(list(ylab), grobs[(3 * k - 2):(3 * k)]), nrow = 1,
-              widths = unit.c(unit(1, "cm"), rep(unit(1, "null"), 3)))
-})
-leg_plot <- ggplot(data.frame(x = 1:2, y = 1, direction = factor(c("under", "over"), levels = c("under", "over"))),
-                   aes(x, y, fill = direction)) + geom_point(shape = 21, size = 5, stroke = 1.2) + dir_fill +
-  theme_void() + theme(legend.position = "bottom", legend.text = element_text(face = "bold", size = 12))
-leg <- gtable::gtable_filter(ggplotGrob(leg_plot), "guide-box")
-fig <- arrangeGrob(grobs = c(row_grobs, list(leg)), ncol = 1,
-                   heights = unit.c(rep(unit(1, "null"), 3), unit(1, "cm")))
-
-w <- 1 / 2.54 + 3 * 4.2; h <- 3 * 4.3 + 0.5
-for (ext in c("png", "pdf", "svg")) {
-  f <- file.path(out_dir, paste0("sim_parameter_effects.", ext))
-  switch(ext,
-         png = png(f, width = w, height = h, units = "in", res = 150),
-         pdf = cairo_pdf(f, width = w, height = h),
-         svg = svglite::svglite(f, width = w, height = h))
-  grid.newpage(); grid.draw(fig); invisible(dev.off())
-}
-stats <- rbindlist(panel_stats)
+stats <- rbindlist(lapply(names(dv_versions), plot_parameter_effects))
 fwrite(stats, file.path(out_dir, "sim_parameter_effects_stats.csv"))
 print(stats)
-message("Wrote ", file.path(out_dir, "sim_parameter_effects.png / .pdf / .svg"))
