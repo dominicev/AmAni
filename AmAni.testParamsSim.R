@@ -66,7 +66,12 @@ if (length(files_full) == 0) {
 # "Endemism." / "Richness."; everything that needs the truth (true richness,
 # per-cell true completeness, redraws) resolves it per sample from that name,
 # see truth_scenario_parts().
-sim_test_pattern <- "like|variedSiteEvenness|fewCellBlocks|variEndemSampling|variRichSampling"
+# Also the dedicated sampling treatments of script 2, sections 1-5 (2026-12-22):
+# lowtoHighSpeciesSampling (S.Sp.Completeness), lowtoHighSiteSampling
+# (S.Cell.Number), lowtoHighSiteEnd (S.Cell.Endemicity), lowtoHighSiteRichness
+# (S.Cell.Richness) and variedSiteClustering (S.Cell.Clustering). Their samples
+# are drawn only with sim_draw_unused_sets = TRUE in 2-SimBaselSampleScenarios.R.
+sim_test_pattern <- "like|variedSiteEvenness|fewCellBlocks|variEndemSampling|variRichSampling|lowtoHigh|variedSiteClustering"
 files_full_sub <- files_full[grepl(sim_test_pattern, files_full, ignore.case = TRUE)]
 files_short_sub <- files_short[grepl(sim_test_pattern, files_short, ignore.case = TRUE)]
 

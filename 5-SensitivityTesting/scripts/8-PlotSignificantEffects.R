@@ -13,26 +13,38 @@
 #                      green at 0, red at large |error| either way; dashed line at 0)
 # Circles = fill_plants FALSE, triangles = TRUE.
 #
+# ALL effects are plotted, significant or not: every organism and sampling
+# independent variable of the PART 1 multivariable model has a panel. The
+# model-fit IVs (fill_plants, animal meanlog fitted, delta_meanlog, ratio_sdlog)
+# are plotted with the AmAni run settings in 9-PlotParameterEffects.R. Each
+# figure has an upper section of two 2 x 2 blocks and a lower row of four:
+#   upper  left  = accuracy by ORGANISM: true species richness, true endemism
+#                  (mean range size of the truth organism), mean range size of
+#                  the sampled species; legend and data note
+#          right = accuracy by SAMPLING PARAMETER: cells sampled, share of
+#                  species sampled, sampling evenness, spatial clustering
+#   lower        = accuracy by SAMPLE COMPLETENESS (measured): records per
+#                  cell, Chao2 completeness, mean Chao1 cell completeness, S.D.
+#                  of Chao1 cell completeness
+# true_cell_comp_mean has no panel: it needs the truth (not observable in real
+# data) and PART 1 drops it as collinear with the Chao1 mean.
+#
 # Two sample sets, each drawn as its own figure (sample_sets in PART 2):
 #   main           every simulation test EXCEPT the organism-like samples.
-#                  Left = accuracy by ORGANISM (true species richness, true
-#                  endemism = mean range size of the truth organism; the free
-#                  slots hold the legend and data note). Right = accuracy by
-#                  SAMPLING PARAMETER (cells sampled, share of species sampled,
-#                  sampling evenness, spatial clustering).
 #   organism_like  roach-, beetle- and butterfly-like samples only (10 designs
 #                  x 4 replicates), on the same panels. True richness and
-#                  endemism are not varied (all from the baseline truth), so
-#                  those slots carry a note; the organism-like box plot takes the
-#                  third slot. Cells, share, evenness and clustering are
-#                  measured on these samples and vary TOGETHER across the
-#                  designs, so their panels describe the samples rather than
-#                  test one factor.
+#                  endemism are not varied (all from the baseline truth), so one
+#                  slot carries a note; the organism-like box plot takes another.
+#                  All their characteristics are measured on these samples and
+#                  vary TOGETHER across the designs, so their panels describe
+#                  the samples rather than test one factor.
 #
-# Data (main set): each panel uses ONLY the simulation test that was designed to vary that
+# Data (main set): designed characteristics use ONLY the simulation test that was designed to vary that
 # characteristic, so the levels are evenly represented (pooling every sample put
 # most runs at one value, e.g. 1,581 of 1,721 runs at the baseline 43,156-species
-# truth, which drove the fits):
+# truth, which drove the fits). Measured characteristics (sampled range size
+# and the lower section) are not set by a design: they use every sample of the
+# set (main: 121 samples x 2 fill_plants levels).
 #   true richness      variRichSampling   (5 truths, 100 - 1e6 species)
 #   true endemism      variEndemSampling  (6 truths; mean range size from the
 #                      newest output/trueDatasets/endemismSamples.summary_*.csv)
@@ -66,7 +78,7 @@
 # The earlier version showed only the characteristics significant in one
 # multivariable Type III model of all pooled samples. That table is still
 # written (sim_variable_importance.csv, as 06_analyseBirdTestAccuracy.R) for
-# reference, but it no longer picks the panels: pooled across tests, the design
+# reference, but it no longer picks the panels (every IV is plotted): pooled across tests, the design
 # variables are unevenly represented. Model-setting effects (range filling, fit
 # parameters, completeness floors) are in 9-PlotParameterEffects.R.
 #
@@ -444,29 +456,76 @@ o_even  <- copy(d_o)[, x := as.numeric(sampling_evenness)]
 o_clust <- copy(d_o)[, x := spacing_ratio]
 o_truth <- unique(d_o$truth_species)
 
+# ── Measured characteristics (every IV of the PART 1 model gets a panel) ───────
+# These are not set by a simulation design: they are measured on each sample.
+# The model-fit IVs (fill_plants, animal meanlog fitted, delta_meanlog,
+# ratio_sdlog) are plotted with the run settings in 9-PlotParameterEffects.R. Each uses every baseline-setting sample of its set run at
+# both fill_plants levels (main: all tests but the organism-like samples).
+# true_cell_comp_mean is left out: it needs the truth (not observable) and
+# PART 1 drops it as collinear with the Chao1 mean.
+d_m <- a[!organism_group %in% org_groups][, x := input_file]
+d_m <- pair_samples(d_m)                                     # x set per panel below
+
+#' Panel data of the measured characteristics of one sample set
+#'
+#' @param dd Paired baseline rows of the set (one row per sample x fill_plants).
+#' @return Named list of data.tables, each with x set.
+measured_data <- function(dd) {
+  setx <- function(expr) { out <- copy(dd); out[, x := eval(expr, out)]; out }
+  list(sampled_range    = setx(quote(log10(sample_mean_range_size))),
+       records_per_cell = setx(quote(log10(total_observations / exp(n_grid_cells)))),
+       chao2            = setx(quote(chao2_completeness)),
+       chao1_mean       = setx(quote(comp_mean)),
+       chao1_sd         = setx(quote(comp_sd)))
+}
+
+#' Panel specs of the measured characteristics
+#'
+#' @param md Output of measured_data().
+#' @return Named list of panel specs (as panel_specs entries).
+measured_specs <- function(md) {
+  rng_br <- c(1, 2, 3, 5, 10, 20)
+  rpc_br <- c(1, 3, 10, 30, 100, 300, 1000)
+  list(
+    sampled_range    = list(dd = md$sampled_range, type = "num", title = "Range Size of\nSampled Species",
+                            xlab = "Mean range size, sampled species (cells, log)",
+                            x_breaks = log10(rng_br), x_labels = as.character(rng_br)),
+    records_per_cell = list(dd = md$records_per_cell, type = "num", title = "Records\nper Cell",
+                            xlab = "Records per sampled cell (log scale)",
+                            x_breaks = log10(rpc_br), x_labels = format(rpc_br, big.mark = ",", trim = TRUE)),
+    chao2            = list(dd = md$chao2, type = "num", title = "Chao2\nCompleteness",
+                            xlab = "Observed / Chao2 species"),
+    chao1_mean       = list(dd = md$chao1_mean, type = "num", title = "Mean Chao1\nCell Completeness",
+                            xlab = "Mean Chao1 cell completeness"),
+    chao1_sd         = list(dd = md$chao1_sd, type = "num", title = "Chao1 Completeness\nVariation",
+                            xlab = "S.D. of Chao1 cell completeness"))
+}
+meas_main <- measured_specs(measured_data(d_m))
+meas_org  <- measured_specs(measured_data(d_o))
+
 # ── Panel specs per sample set ──────────────────────────────────────────────────
 specs_main <- list(
-  true_richness = list(dd = d_rich, type = "num", title = "True Species\nRichness",
+  true_richness = list(dd = d_rich, type = "num", title = "True Species\nRichness", subtitle = "(Rich)",
                        xlab = "True species richness (log scale)",
                        x_breaks = 2:6, x_labels = c("100", "1K", "10K", "100K", "1M")),
-  true_endemism = list(dd = d_endem, type = "num", title = "True Endemism\n(Mean Range Size)",
+  true_endemism = list(dd = d_endem, type = "num", title = "True Endemism\n(Mean Range Size)", subtitle = "(End)",
                        xlab = "True mean range size (cells)"),
-  n_cells       = list(dd = d_cells, type = "num", title = "Number of\nCells Sampled",
+  n_cells       = list(dd = d_cells, type = "num", title = "Number of\nCells Sampled", subtitle = "(S.Cell.Number)",
                        xlab = "Cells sampled (log scale)",
                        x_breaks = log10(c(5, 10, 20, 40)), x_labels = c("5", "10", "20", "40")),
-  share_species = list(dd = d_share, type = "num", title = "Share of Species\nSampled",
+  share_species = list(dd = d_share, type = "num", title = "Share of Species\nSampled", subtitle = "(S.Sp.Completeness)",
                        xlab = "Species sampled / true species"),
-  evenness      = list(dd = d_even, type = "num", title = "Sampling\nEvenness",
+  evenness      = list(dd = d_even, type = "num", title = "Sampling\nEvenness", subtitle = "(S.Sp.Evenness)",
                        xlab = "Evenness of records (1 = even)"),
-  clustering    = list(dd = d_clust, type = "num", title = "Spatial\nClustering",
+  clustering    = list(dd = d_clust, type = "num", title = "Spatial\nClustering", subtitle = "(S.Cell.Clustering)",
                        xlab = "Cell spacing / random (1 = random)", x_ref = 1))
-specs_org <- list(
-  true_richness = list(type = "note", title = "True Species\nRichness",
-                       text = paste0("Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth (",
-                                     format(o_truth, big.mark = ","), " species)")),
-  true_endemism = list(type = "note", title = "True Endemism\n(Mean Range Size)",
-                       text = "Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth"),
+specs_main <- c(specs_main, meas_main)
+specs_org <- c(list(
+  true_rich_endem = list(type = "note", title = "True Richness\n& Endemism",
+                         text = paste0("Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth (",
+                                       format(o_truth, big.mark = ","), " species)")),
   organism_like = list(dd = d_org, type = "cat", title = "Organism-like\nSamples",
+                       subtitle = "(S.Cockroach, S.Beetle, S.Butterfly)",
                        xlab = "Sampling profile modelled on"),
   n_cells       = list(dd = o_cells, type = "num", title = "Number of\nCells Sampled",
                        xlab = "Cells sampled (log scale)",
@@ -477,31 +536,39 @@ specs_org <- list(
   evenness      = list(dd = o_even, type = "num", title = "Sampling\nEvenness",
                        xlab = "Evenness of records (1 = even)"),
   clustering    = list(dd = o_clust, type = "num", title = "Spatial\nClustering",
-                       xlab = "Cell spacing / random (1 = random)", x_ref = 1))
+                       xlab = "Cell spacing / random (1 = random)", x_ref = 1)), meas_org)
 
-# Left block = 2 x 2 slots (row 1, row 2); "legend" / "note" / "legend_note"
-# are the legend and data-note grobs.
-note_main <- paste0("Each panel uses only the simulation test\n",
-                    "that varied that characteristic, at the\n",
-                    "baseline settings (fill_animals = FALSE,\n",
-                    "all three fit parameters, no completeness\n",
-                    "floor). Both fill_plants levels, run on\n",
-                    "the same samples: one point per sample\n",
-                    "and fill_plants level. Organism-like samples\n",
+# Each figure = sections of rows of 4 slots. A section has a left and a right
+# block (read row by row) with a header per block (head_left / head_right) or
+# one header across the row (head). "legend_note" is the legend plus the data
+# note.
+note_main <- paste0("Designed characteristics use only the\n",
+                    "simulation test that varied them; measured\n",
+                    "ones (range size of sampled species and\n",
+                    "the lower section) use every sample. Baseline\n",
+                    "settings, both fill_plants levels on the\n",
+                    "same samples. Organism-like samples\n",
                     "are excluded (own figure). Clustering:\n",
                     "measured ", clust_note)
 note_org <- paste0("Organism-like samples only (10 designs\n",
                    "x 4 replicates), baseline settings, both\n",
-                   "fill_plants levels. Cells, share of species,\n",
-                   "evenness and clustering vary together\n",
-                   "across the designs, so the panels are\n",
-                   "not independent tests.")
+                   "fill_plants levels. Their characteristics\n",
+                   "vary together across the designs, so\n",
+                   "the panels are not independent tests.")
+bottom_section <- list(head = "Accuracy by sample completeness (measured)",
+                       left = c("records_per_cell", "chao2"), right = c("chao1_mean", "chao1_sd"))
+top_right <- c("n_cells", "share_species", "evenness", "clustering")
 sample_sets <- list(
-  main          = list(specs = specs_main, file_tag = "", note = note_main,
-                       left = c("true_richness", "true_endemism", "legend", "note")),
-  organism_like = list(specs = specs_org, file_tag = "organism_like_", note = note_org,
-                       left = c("true_richness", "true_endemism", "organism_like", "legend_note")))
-block_right <- c("n_cells", "share_species", "evenness", "clustering")
+  main = list(specs = specs_main, file_tag = "", note = note_main, sections = list(
+    list(head_left = "Accuracy by organism",
+         left = c("true_richness", "true_endemism", "sampled_range", "legend_note"),
+         head_right = "Accuracy by sampling parameter", right = top_right),
+    bottom_section)),
+  organism_like = list(specs = specs_org, file_tag = "organism_like_", note = note_org, sections = list(
+    list(head_left = "Organism-like samples: accuracy by organism",
+         left = c("organism_like", "sampled_range", "true_rich_endem", "legend_note"),
+         head_right = "Accuracy by sampling parameter", right = top_right),
+    bottom_section)))
 
 
 # =============================================================================
@@ -544,10 +611,22 @@ fp_shape <- scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 24),
                                name = NULL, drop = FALSE)
 panel_theme <- theme_minimal(base_size = 11) +
   theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 14, lineheight = 0.9),
+        plot.subtitle = element_text(hjust = 0.5, size = 11, colour = "grey25"),   # treatment name
         axis.title.x = element_text(size = 12), axis.title.y = element_blank(),
         axis.text = element_text(size = 8, colour = "grey40"),
         panel.grid = element_blank(),            # replaced by grid_layers() over the gradient
         legend.position = "none")
+
+#' Treatment name shown under a panel title
+#'
+#' Panels of a designed simulation treatment carry its manuscript name
+#' (e.g. "(S.Cell.Number)"); measured characteristics and the organism-like
+#' figure's sampling panels have none and get a blank line, so every panel
+#' keeps the same title height and the panels stay aligned.
+#'
+#' @param spec One panel spec (optional field subtitle).
+#' @return Character subtitle.
+panel_subtitle <- function(spec) if (is.null(spec$subtitle)) " " else spec$subtitle
 
 #' Semi-transparent white grid drawn as layers on top of the gradient
 #'
@@ -593,7 +672,7 @@ make_panel <- function(spec, key, ctx) {
     p <- ggplot() + annotate("text", x = 0.5, y = 0.5, label = spec$text, size = 3.8,
                              colour = "grey30", lineheight = 1) +
       scale_x_continuous(limits = c(0, 1)) + scale_y_continuous(limits = c(0, 1)) +
-      labs(title = spec$title, x = " ") + panel_theme + theme(axis.text = element_blank())
+      labs(title = spec$title, subtitle = panel_subtitle(spec), x = " ") + panel_theme + theme(axis.text = element_blank())
     return(list(plot = p, stats = NULL))
   }
   dd <- copy(spec$dd)[!is.na(x) & !is.na(get(ctx$y_col))]
@@ -644,16 +723,15 @@ make_panel <- function(spec, key, ctx) {
   p <- p + annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
                     fill = adjustcolor("white", 0.6), label = lab) +
     dir_fill + fp_shape + scale_y_continuous(breaks = y_br) +
-    labs(title = spec$title, x = spec$xlab) + panel_theme
+    labs(title = spec$title, subtitle = panel_subtitle(spec), x = spec$xlab) + panel_theme
   list(plot = p, stats = st)
 }
 
 #' Build, draw and save one version of the figure for one sample set
 #'
-#' Layout: header row, then two rows of four panel slots. The left half
-#' ("Accuracy by organism") takes the set's `left` slots (panels, "legend",
-#' "note" or "legend_note"). The right half ("Accuracy by sampling parameter")
-#' always shows cells, share of species, evenness and clustering.
+#' Layout: one section per entry of the set's `sections`, each a header row
+#' and two rows of four panel slots: a left and a right 2 x 2 block (slot names
+#' are panel keys or "legend_note"), separated by a grey line.
 #'
 #' @param dv_name Name in dv_versions ("abs_prop_error" or "signed_prop_error").
 #' @param set_name Name in sample_sets ("main" or "organism_like").
@@ -694,19 +772,36 @@ plot_significant_effects <- function(dv_name, set_name, verbose = TRUE) {
   sep  <- linesGrob(x = unit(c(0.5, 0.5), "npc"), y = unit(c(0.03, 0.97), "npc"),
                     gp = gpar(col = "grey60", lwd = 1.2))
   widths <- unit.c(unit(1.3, "cm"), unit(c(1, 1), "null"), unit(0.7, "cm"), unit(c(1, 1), "null"))
-  make_row <- function(left2, right2) arrangeGrob(grobs = c(list(ylab), g[left2], list(sep), g[right2]),
-                                                  nrow = 1, widths = widths)
-  row1 <- make_row(set$left[1:2], block_right[1:2])
-  row2 <- make_row(set$left[3:4], block_right[3:4])
+  # One row of four slots; the grey separator only between two headed blocks
+  make_row <- function(left2, right2, split = TRUE) {
+    arrangeGrob(grobs = c(list(ylab), g[left2], list(if (split) sep else nullGrob()), g[right2]),
+                nrow = 1, widths = widths)
+  }
   head_gp <- gpar(fontsize = 17, fontface = "bold", col = "grey20")
-  head_left <- if (set_name == "organism_like") "Organism-like samples: accuracy by organism" else "Accuracy by organism"
-  header <- arrangeGrob(grobs = list(nullGrob(), textGrob(head_left, gp = head_gp), nullGrob(),
-                                     textGrob("Accuracy by sampling parameter", gp = head_gp)),
-                        nrow = 1, widths = unit.c(unit(1.3, "cm"), unit(2, "null"), unit(0.7, "cm"), unit(2, "null")))
-  fig <- arrangeGrob(header, row1, row2, ncol = 1,
-                     heights = unit.c(unit(0.9, "cm"), unit(c(1, 1), "null")))
+  # Header: one title per block (head_left / head_right) or one across the row (head)
+  make_header <- function(sec) {
+    if (!is.null(sec$head)) {
+      return(arrangeGrob(nullGrob(), textGrob(sec$head, gp = head_gp), nrow = 1,
+                         widths = unit.c(unit(1.3, "cm"), unit(1, "null"))))
+    }
+    arrangeGrob(grobs = list(nullGrob(), textGrob(sec$head_left, gp = head_gp), nullGrob(),
+                             textGrob(sec$head_right, gp = head_gp)),
+                nrow = 1, widths = unit.c(unit(1.3, "cm"), unit(2, "null"), unit(0.7, "cm"), unit(2, "null")))
+  }
+  # Each section: header, then one row per pair of slots of each block
+  sec_rows <- vapply(set$sections, function(sec) length(sec$left) / 2, numeric(1))
+  rows <- unlist(lapply(set$sections, function(sec) {
+    c(list(make_header(sec)),
+      lapply(seq_len(length(sec$left) / 2), function(r) {
+        k <- (2 * r - 1):(2 * r)
+        make_row(sec$left[k], sec$right[k], split = is.null(sec$head))
+      }))
+  }), recursive = FALSE)
+  fig <- arrangeGrob(grobs = rows, ncol = 1,
+                     heights = do.call(unit.c, lapply(sec_rows, function(n_r)
+                       unit.c(unit(0.9, "cm"), unit(rep(4.4, n_r), "null")))))
 
-  w <- (1.3 + 0.7) / 2.54 + 4 * 3.8; h <- 2 * 4.4 + 0.9 / 2.54
+  w <- (1.3 + 0.7) / 2.54 + 4 * 3.8; h <- sum(0.9 / 2.54 + 4.4 * sec_rows)
   stem <- paste0("sim_significant_effects_", set$file_tag, dv_name)
   for (ext in c("png", "pdf", "svg")) {
     f <- file.path(out_dir, paste0(stem, ".", ext))

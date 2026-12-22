@@ -21,17 +21,24 @@
 # FALSE, triangles = TRUE. The completeness sweep was run with fill_plants =
 # FALSE only (AmAni.testParamsSim.R), so those two panels hold FALSE only.
 #
-# Panels (2 x 3):
+# Panels (2 x 4):
+#   Row 1, AmAni run settings:
 #   * Animal & plant range filling (the four fill_plants x fill_animals
 #     combinations). The separate animal-filling and plant-filling panels of the
 #     earlier version are dropped: both are contained in this panel.
-#   * Sampling evenness: variedSiteEvenness samples, baseline settings.
-#   * Animal site completeness: the Chao1 completeness the model computes from
-#     the record counts. Baseline settings.
+#   * Log-normal fit parameters (which parameters were fitted).
 #   * Filtering by animal completeness / number of cells filtered: Chao1 floors
 #     (0.3, 0.5, 0.7, 0.9) applied to cells with enough records (completeness
 #     sweep of AmAni.testParamsSim.R).
-#   * Log-normal fit parameters.
+#   Row 2, fitted range-size distribution (baseline settings, both fill_plants
+#   levels; moved here from 8-PlotSignificantEffects.R):
+#   * Whether the animal meanlog was fitted or the plant value used (not
+#     estimable).
+#   * Shift in the range-size mean: animal - plant meanlog (dashed line at 0).
+#   * Ratio of the range-size S.D.: animal / plant sdlog (dashed line at 1).
+#   * Legend and caption.
+# Sampling evenness and Chao1 site completeness, in the earlier version of this
+# figure, are in 8-PlotSignificantEffects.R (same data).
 # Every panel holds the OTHER settings at their baseline (balance_focal():
 # fill_animals = FALSE, fit_params = all three, no completeness floor).
 # Filtering by plant completeness is not shown: it was dropped from the tests
@@ -41,9 +48,6 @@
 # Two sample sets, each drawn as its own figure (sample_sets below):
 #   main           every simulation test EXCEPT the organism-like samples
 #   organism_like  roach-, beetle- and butterfly-like samples only, same panels.
-#                  Their sampling evenness panel uses all of them (in main it
-#                  uses the variedSiteEvenness test). Their sampling parameters
-#                  vary together by design, so panels are not independent tests.
 #
 # Output (5-SensitivityTesting/results/p_significant_effects/):
 #   sim_parameter_effects_<dv>.png / .pdf / .svg                 main set
@@ -251,8 +255,10 @@ box_panel <- function(dd, title, xlab, key, ctx) {
 #' Scatter panel for a continuous variable (bivariate linear fit in the label)
 #'
 #' @inheritParams box_panel
+#' @param x_ref Numeric or NULL. Optional x reference (dashed vertical line,
+#'   kept in view), e.g. 0 for no shift or 1 for an unchanged ratio.
 #' @return list(plot, stats).
-lm_panel <- function(dd, title, xlab, key, ctx) {
+lm_panel <- function(dd, title, xlab, key, ctx, x_ref = NULL) {
   dd <- dd[!is.na(x)]
   sm <- summary(lm(y ~ x, data = dd))
   st <- data.table(dv = ctx$dv, panel = key, type = "lm", n = nrow(dd),
@@ -261,9 +267,12 @@ lm_panel <- function(dd, title, xlab, key, ctx) {
                    slope = coef(sm)[2, 1], r2 = sm$r.squared)
   lab <- sprintf("slope = %s,  R2 = %.3f,  p = %s  |  n = %d", signif(coef(sm)[2, 1], 3), sm$r.squared,
                  format.pval(coef(sm)[2, 4], digits = 2), nrow(dd))
-  x_lim <- range(dd$x) + c(-1, 1) * 0.04 * diff(range(dd$x))
+  x_rng <- range(c(dd$x, x_ref))                                # keep the reference line in view
+  x_lim <- x_rng + c(-1, 1) * 0.04 * diff(x_rng)
   x_br  <- inner_breaks(x_lim)
-  p <- ggplot(dd, aes(x, y)) + panel_base(ctx, x_br) +
+  p <- ggplot(dd, aes(x, y)) + panel_base(ctx, x_br)
+  if (!is.null(x_ref)) p <- p + geom_vline(xintercept = x_ref, linetype = "dashed", colour = "grey20", linewidth = 0.5)
+  p <- p +
     geom_smooth(method = "lm", formula = y ~ x, colour = "black", fill = "grey40", alpha = 0.35, linewidth = 0.7) +
     geom_point(aes(fill = direction, shape = fp_run), colour = "grey15", size = 1.6, alpha = 0.8) +
     annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
@@ -278,25 +287,23 @@ lm_panel <- function(dd, title, xlab, key, ctx) {
 # ── Sample sets ─────────────────────────────────────────────────────────────────
 # main          every simulation test EXCEPT the organism-like samples
 # organism_like roach-, beetle- and butterfly-like samples only (10 designs x 4
-#               replicates, all from the baseline truth). Their sampling
-#               parameters (cells, share of species, evenness, clustering) vary
-#               together by design, so their panels are not independent tests.
+#               replicates, all from the baseline truth)
 org_groups <- c("roach", "beetle", "butterfly")
 sample_sets <- list(
   main          = list(rows = !d_all$organism_group %in% org_groups, file_tag = "",
-                       # sampling evenness: the test designed to vary it
-                       even_rows = function(dd) dd[organism_group == "variedSiteEvenness"],
-                       caption = "All simulation tests except the organism-like samples"),
+                       caption = "All simulation tests except\nthe organism-like samples"),
   organism_like = list(rows = d_all$organism_group %in% org_groups, file_tag = "organism_like_",
-                       even_rows = function(dd) dd,
-                       caption = paste0("Organism-like samples only (roach-, beetle- and butterfly-like; ",
-                                        "parameters vary together by design)")))
+                       caption = "Organism-like samples only\n(roach-, beetle- and butterfly-like)"))
 
 #' Panel data of one sample set (identical for both DV versions)
 #'
+#' Run settings: range filling, fit parameters and the completeness sweep.
+#' Fit outcome: how the animal range-size log-normal moved away from the plant
+#' prior, measured on the baseline-setting runs (both fill_plants levels).
+#'
 #' @param set_name Name in sample_sets.
 #' @param verbose Logical. Default TRUE.
-#' @return Named list of panel data.tables (fi, fit, even, comp, floor, nfilt).
+#' @return Named list of panel data.tables (fi, fit, floor, nfilt, stage, dml, rsd).
 build_panel_data <- function(set_name, verbose = TRUE) {
   set <- sample_sets[[set_name]]
   d_set <- d_all[set$rows]
@@ -310,16 +317,24 @@ build_panel_data <- function(set_name, verbose = TRUE) {
   d_fit[, x := factor(fit_params,
                       levels = c("amplitude", "amplitude, meanlog", "amplitude, meanlog, sdlog", "amplitude, sdlog"),
                       labels = c("Amplitude", "Amplitude,\nmean", "Amplitude,\nmean, S.D.", "Amplitude,\nS.D."))]
-  d_base_fp <- balance_focal(d_set, "fill_plants", verbose)       # baseline settings, both fill_plants levels
+  # Baseline settings, both fill_plants levels, paired by sample
+  d_base_fp <- pair_samples(balance_focal(d_set, "fill_plants", verbose)[, x := input_file], verbose = verbose)
   list(fi    = pair_samples(d_fi, by_x = TRUE, verbose),
        fit   = pair_samples(d_fit, by_x = TRUE, verbose),
-       even  = pair_samples(set$even_rows(d_base_fp)[, x := as.numeric(sampling_evenness)], verbose = verbose),
-       comp  = pair_samples(copy(d_base_fp)[!is.na(comp_mean)][, x := comp_mean], verbose = verbose),
        floor = copy(d_sweep)[, x := completeness_floor],
-       nfilt = copy(d_sweep)[, x := n_cells_filtered])
+       nfilt = copy(d_sweep)[, x := n_cells_filtered],
+       stage = copy(d_base_fp)[, x := factor(fifelse(grepl("^active", delta_meanlog_status),
+                                                     "Fitted", "Plant value\n(not estimable)"),
+                                             levels = c("Fitted", "Plant value\n(not estimable)"))],
+       dml   = copy(d_base_fp)[, x := delta_meanlog],
+       rsd   = copy(d_base_fp)[, x := ratio_sdlog])
 }
 
 #' Build, draw and save one version of the figure
+#'
+#' Layout (2 x 4): row 1 = AmAni run settings (range filling, fit parameters,
+#' completeness floor, cells filtered); row 2 = fitted range-size distribution
+#' (meanlog fitted or plant value, meanlog shift, sdlog ratio) and the legend.
 #'
 #' @param dv_name Name in dv_versions ("abs_prop_error" or "signed_prop_error").
 #' @param set_name Name in sample_sets.
@@ -341,35 +356,43 @@ plot_parameter_effects <- function(dv_name, set_name, pd, verbose = TRUE) {
   ctx <- list(dv = dv_name, y_lim = y_lim, signed = dv_spec$signed)
 
   panels <- list(
-    box_panel(set_y(pd$fi),   "Animal & Plant\nFilling", "Range filling combinations", "fill_interaction", ctx),
-    lm_panel(set_y(pd$even),  "Sampling\nEvenness", "Sampling evenness", "sampling_evenness", ctx),
-    lm_panel(set_y(pd$comp),  "Animal Site\nCompleteness", "Mean Chao1 cell completeness", "comp_mean", ctx),
-    lm_panel(set_y(pd$floor), "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor", ctx),
-    lm_panel(set_y(pd$nfilt), "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered", ctx),
-    box_panel(set_y(pd$fit),  "Model Fitting\nParameters", "Log-normal fit parameters", "fit_params", ctx))
+    box_panel(set_y(pd$fi),    "Animal & Plant\nRange Filling", "Range filling combinations", "fill_interaction", ctx),
+    box_panel(set_y(pd$fit),   "Model Fitting\nParameters", "Log-normal fit parameters", "fit_params", ctx),
+    lm_panel(set_y(pd$floor),  "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor", ctx),
+    lm_panel(set_y(pd$nfilt),  "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered", ctx),
+    box_panel(set_y(pd$stage), "Animal Range-size\nMean Fitted", "Animal meanlog", "fit_stage", ctx),
+    lm_panel(set_y(pd$dml),    "Shift in\nRange-size Mean", "Animal - plant meanlog", "delta_meanlog", ctx, x_ref = 0),
+    lm_panel(set_y(pd$rsd),    "Ratio of\nRange-size S.D.", "Animal / plant sdlog", "ratio_sdlog", ctx, x_ref = 1))
 
-  # ── Assemble (2 x 3, row labels on the left) ──
-  grobs <- lapply(panels, function(pn) ggplotGrob(pn$plot))
-  row_grobs <- lapply(1:2, function(k) {
-    ylab <- textGrob(dv_spec$ylab, rot = 90, gp = gpar(fontsize = 15))
-    arrangeGrob(grobs = c(list(ylab), grobs[(3 * k - 2):(3 * k)]), nrow = 1,
-                widths = unit.c(unit(1, "cm"), rep(unit(1, "null"), 3)))
-  })
+  # ── Legend + caption (last slot of row 2) ──
   leg_dat <- data.frame(x = 1:2, y = 1, direction = factor(c("under", "over"), levels = c("under", "over")),
                         fp_run = c("FALSE", "TRUE"))
   leg_plot <- ggplot(leg_dat, aes(x, y, fill = direction, shape = fp_run)) +
     geom_point(size = 5, stroke = 1.2) + dir_fill + fp_shape +
     guides(fill  = guide_legend(order = 1, override.aes = list(shape = 21, size = 5)),
            shape = guide_legend(order = 2, override.aes = list(fill = "grey70", size = 4))) +
-    theme_void() + theme(legend.position = "bottom", legend.box = "horizontal",
-                         legend.text = element_text(face = "bold", size = 12),
-                         legend.spacing.x = unit(1, "cm"))
-  leg  <- gtable::gtable_filter(ggplotGrob(leg_plot), "guide-box")
-  foot <- textGrob(set$caption, gp = gpar(fontsize = 10, col = "grey30"))
-  fig <- arrangeGrob(grobs = c(row_grobs, list(leg, foot)), ncol = 1,
-                     heights = unit.c(rep(unit(1, "null"), 2), unit(1.1, "cm"), unit(0.5, "cm")))
+    theme_void() + theme(legend.position = "bottom", legend.direction = "vertical", legend.box = "vertical",
+                         legend.text = element_text(face = "bold", size = 11))
+  leg_gt <- ggplotGrob(leg_plot)                               # the guide grob itself, so it centres in its slot
+  leg_i  <- which(grepl("guide-box", leg_gt$layout$name) &
+                    !vapply(leg_gt$grobs, inherits, logical(1), "zeroGrob"))[1]
+  foot <- textGrob(set$caption, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05))
+  slot <- arrangeGrob(leg_gt$grobs[[leg_i]], foot, ncol = 1, heights = unit(c(1.4, 1), "null"))
 
-  w <- 1 / 2.54 + 3 * 4.2; h <- 2 * 4.3 + 0.7
+  # ── Assemble: row header, then four panels with the y label on the left ──
+  grobs <- c(lapply(panels, function(pn) ggplotGrob(pn$plot)), list(slot))
+  head_gp <- gpar(fontsize = 15, fontface = "bold", col = "grey20")
+  row_heads <- c("AmAni run settings", "Fitted range-size distribution (baseline settings)")
+  row_grobs <- lapply(1:2, function(k) {
+    ylab <- textGrob(dv_spec$ylab, rot = 90, gp = gpar(fontsize = 15))
+    arrangeGrob(textGrob(row_heads[k], gp = head_gp),
+                arrangeGrob(grobs = c(list(ylab), grobs[(4 * k - 3):(4 * k)]), nrow = 1,
+                            widths = unit.c(unit(1, "cm"), rep(unit(1, "null"), 4))),
+                ncol = 1, heights = unit.c(unit(0.8, "cm"), unit(1, "null")))
+  })
+  fig <- arrangeGrob(grobs = row_grobs, ncol = 1)
+
+  w <- 1 / 2.54 + 4 * 4.2; h <- 2 * (4.3 + 0.8 / 2.54)
   stem <- paste0("sim_parameter_effects_", set$file_tag, dv_name)
   for (ext in c("png", "pdf", "svg")) {
     f <- file.path(out_dir, paste0(stem, ".", ext))
@@ -388,4 +411,4 @@ stats <- rbindlist(lapply(names(sample_sets), function(set_name) {
   rbindlist(lapply(names(dv_versions), plot_parameter_effects, set_name = set_name, pd = pd))
 }))
 fwrite(stats, file.path(out_dir, "sim_parameter_effects_stats.csv"))
-print(stats[, .(sample_set, dv, panel, n, eta2, p_value)])
+print(stats[, .(sample_set, dv, panel, n, eta2 = round(eta2, 3), p_value = signif(p_value, 2))])
