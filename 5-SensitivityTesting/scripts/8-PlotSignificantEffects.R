@@ -13,21 +13,29 @@
 #                      green at 0, red at large |error| either way; dashed line at 0)
 # Circles = fill_plants FALSE, triangles = TRUE.
 #
-# Layout (2 x 2 grid per block):
-#   left  = accuracy by ORGANISM: true species richness, true endemism (mean
-#           range size of the truth organism), organism-like sampling profile
-#           (roach-, beetle-, butterfly-like samples);
-#   right = accuracy by SAMPLING PARAMETER: number of cells sampled, share of
-#           species sampled, sampling evenness, spatial clustering.
+# Two sample sets, each drawn as its own figure (sample_sets in PART 2):
+#   main           every simulation test EXCEPT the organism-like samples.
+#                  Left = accuracy by ORGANISM (true species richness, true
+#                  endemism = mean range size of the truth organism; the free
+#                  slots hold the legend and data note). Right = accuracy by
+#                  SAMPLING PARAMETER (cells sampled, share of species sampled,
+#                  sampling evenness, spatial clustering).
+#   organism_like  roach-, beetle- and butterfly-like samples only (10 designs
+#                  x 4 replicates), on the same panels. True richness and
+#                  endemism are not varied (all from the baseline truth), so
+#                  those slots carry a note; the organism-like box plot takes the
+#                  third slot. Cells, share, evenness and clustering are
+#                  measured on these samples and vary TOGETHER across the
+#                  designs, so their panels describe the samples rather than
+#                  test one factor.
 #
-# Data: each panel uses ONLY the simulation test that was designed to vary that
+# Data (main set): each panel uses ONLY the simulation test that was designed to vary that
 # characteristic, so the levels are evenly represented (pooling every sample put
 # most runs at one value, e.g. 1,581 of 1,721 runs at the baseline 43,156-species
 # truth, which drove the fits):
 #   true richness      variRichSampling   (5 truths, 100 - 1e6 species)
 #   true endemism      variEndemSampling  (6 truths; mean range size from the
 #                      newest output/trueDatasets/endemismSamples.summary_*.csv)
-#   organism-like      roach / beetle / butterfly-like samples
 #   number of cells    fewCellBlocks      (5, 10, 20, 40 cells)
 #   share of species   fewCellBlocks profiles b-f (0.9, 0.7, 0.5, 0.25, 0.1);
 #                      profile a (0.9, even sampling) is left out so 0.9 is not
@@ -66,10 +74,12 @@
 # the input tables (5-IDParamSens.2.R).
 #
 # Output (5-SensitivityTesting/results/p_significant_effects/):
-#   sim_significant_effects_abs_prop_error.png / .pdf / .svg
-#   sim_significant_effects_signed_prop_error.png / .pdf / .svg
-#   sim_significant_effects_stats.csv  n and test statistics of every panel x DV
-#   sim_sample_spacing.csv             cell spacing ratio per sample (cache)
+#   sim_significant_effects_<dv>.png / .pdf / .svg                 main set
+#   sim_significant_effects_organism_like_<dv>.png / .pdf / .svg   organism-like set
+#     (<dv> = abs_prop_error or signed_prop_error)
+#   sim_significant_effects_stats.csv  n and test statistics of every set x DV x panel
+#   sim_sample_spacing.csv             cell spacing ratio per sample (cache; includes
+#                                      the organism-like samples)
 #   sim_spacing_design_match.csv       random-sampled samples ranked by match to fewCellBlocks
 #   sim_accuracy_data.csv              one row per dataset x fill_plants, DVs and IVs
 #   sim_variable_importance.csv        Type III partial eta-squared per DV x IV
@@ -382,10 +392,13 @@ rank_design_matches <- function(cand, design, verbose = TRUE) {
   cand[order(match_dist)]
 }
 
-# Spacing of fewCellBlocks and of the random-sampled tests (organism-like
-# samples are left out: their sampling profiles differ from the design)
+# Spacing of fewCellBlocks, the random-sampled tests and the organism-like
+# samples (the last only for the organism-like figure; they are never matched
+# to the fewCellBlocks design)
+org_groups  <- c("roach", "beetle", "butterfly")
 clust_tests <- c("fewCellBlocks", "variedSiteEvenness", "variEndemSampling", "variRichSampling")
-spacing <- compute_sample_spacing(unique(a[test %in% clust_tests, input_file]), samp_dir, truth_dir, spacing_cache)
+spacing <- compute_sample_spacing(unique(a[test %in% clust_tests | organism_group %in% org_groups, input_file]),
+                                  samp_dir, truth_dir, spacing_cache)
 samp_design <- merge(unique(a[test %in% clust_tests, .(input_file, test, scenario, prop_species,
                                                         sampling_evenness = as.numeric(sampling_evenness),
                                                         truth_species)]),
@@ -417,14 +430,27 @@ for (nm in c("d_rich", "d_endem", "d_org", "d_cells", "d_share", "d_clust", "d_e
   assign(nm, pair_samples(get(nm)))
 }
 
-panel_specs <- list(
+# ── Organism-like samples: same parameters, their own figure ───────────────────
+# All 40 roach-, beetle- and butterfly-like samples (10 designs x 4 replicates)
+# come from the baseline truth, so true richness and endemism are not varied.
+# Cells, share of species, evenness and clustering vary TOGETHER across their
+# 10 designs, so these panels describe the samples rather than test one factor.
+d_o <- merge(a[organism_group %in% org_groups],
+             spacing[, .(input_file, n_cells_sampled = n_cells, spacing_ratio)], by = "input_file")
+d_o <- pair_samples(d_o[, x := input_file])                  # x set per panel below
+o_cells <- copy(d_o)[, x := log10(n_cells_sampled)]
+o_share <- copy(d_o)[, x := prop_species]
+o_even  <- copy(d_o)[, x := as.numeric(sampling_evenness)]
+o_clust <- copy(d_o)[, x := spacing_ratio]
+o_truth <- unique(d_o$truth_species)
+
+# ── Panel specs per sample set ──────────────────────────────────────────────────
+specs_main <- list(
   true_richness = list(dd = d_rich, type = "num", title = "True Species\nRichness",
                        xlab = "True species richness (log scale)",
                        x_breaks = 2:6, x_labels = c("100", "1K", "10K", "100K", "1M")),
   true_endemism = list(dd = d_endem, type = "num", title = "True Endemism\n(Mean Range Size)",
                        xlab = "True mean range size (cells)"),
-  organism_like = list(dd = d_org, type = "cat", title = "Organism-like\nSamples",
-                       xlab = "Sampling profile modelled on"),
   n_cells       = list(dd = d_cells, type = "num", title = "Number of\nCells Sampled",
                        xlab = "Cells sampled (log scale)",
                        x_breaks = log10(c(5, 10, 20, 40)), x_labels = c("5", "10", "20", "40")),
@@ -434,7 +460,47 @@ panel_specs <- list(
                        xlab = "Evenness of records (1 = even)"),
   clustering    = list(dd = d_clust, type = "num", title = "Spatial\nClustering",
                        xlab = "Cell spacing / random (1 = random)", x_ref = 1))
-block_left  <- c("true_richness", "true_endemism", "organism_like")
+specs_org <- list(
+  true_richness = list(type = "note", title = "True Species\nRichness",
+                       text = paste0("Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth (",
+                                     format(o_truth, big.mark = ","), " species)")),
+  true_endemism = list(type = "note", title = "True Endemism\n(Mean Range Size)",
+                       text = "Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth"),
+  organism_like = list(dd = d_org, type = "cat", title = "Organism-like\nSamples",
+                       xlab = "Sampling profile modelled on"),
+  n_cells       = list(dd = o_cells, type = "num", title = "Number of\nCells Sampled",
+                       xlab = "Cells sampled (log scale)",
+                       x_breaks = log10(c(20, 100, 300, 1000, 2000)),
+                       x_labels = c("20", "100", "300", "1,000", "2,000")),
+  share_species = list(dd = o_share, type = "num", title = "Share of Species\nSampled",
+                       xlab = "Species sampled / true species"),
+  evenness      = list(dd = o_even, type = "num", title = "Sampling\nEvenness",
+                       xlab = "Evenness of records (1 = even)"),
+  clustering    = list(dd = o_clust, type = "num", title = "Spatial\nClustering",
+                       xlab = "Cell spacing / random (1 = random)", x_ref = 1))
+
+# Left block = 2 x 2 slots (row 1, row 2); "legend" / "note" / "legend_note"
+# are the legend and data-note grobs.
+note_main <- paste0("Each panel uses only the simulation test\n",
+                    "that varied that characteristic, at the\n",
+                    "baseline settings (fill_animals = FALSE,\n",
+                    "all three fit parameters, no completeness\n",
+                    "floor). Both fill_plants levels, run on\n",
+                    "the same samples: one point per sample\n",
+                    "and fill_plants level. Organism-like samples\n",
+                    "are excluded (own figure). Clustering:\n",
+                    "measured ", clust_note)
+note_org <- paste0("Organism-like samples only (10 designs\n",
+                   "x 4 replicates), baseline settings, both\n",
+                   "fill_plants levels. Cells, share of species,\n",
+                   "evenness and clustering vary together\n",
+                   "across the designs, so the panels are\n",
+                   "not independent tests.")
+sample_sets <- list(
+  main          = list(specs = specs_main, file_tag = "", note = note_main,
+                       left = c("true_richness", "true_endemism", "legend", "note")),
+  organism_like = list(specs = specs_org, file_tag = "organism_like_", note = note_org,
+                       left = c("true_richness", "true_endemism", "organism_like", "legend_note")))
 block_right <- c("n_cells", "share_species", "evenness", "clustering")
 
 
@@ -515,13 +581,21 @@ inner_breaks <- function(lim) {
   b[b >= lim[1] & b <= lim[2]]
 }
 
-#' One panel: box plot (categorical x) or linear fit (continuous x)
+#' One panel: box plot (categorical x), linear fit (continuous x) or a text note
 #'
-#' @param key Name in panel_specs.
+#' @param spec One entry of a sample set's specs (dd, type, title, xlab, ...;
+#'   type "note" = text panel for a parameter not varied in that set).
+#' @param key Panel name (for the stats table).
 #' @param ctx List: dv, y_col, y_lim (shared y limits), signed.
-#' @return list(plot, stats).
-make_panel <- function(key, ctx) {
-  spec <- panel_specs[[key]]
+#' @return list(plot, stats); stats is NULL for a note panel.
+make_panel <- function(spec, key, ctx) {
+  if (spec$type == "note") {
+    p <- ggplot() + annotate("text", x = 0.5, y = 0.5, label = spec$text, size = 3.8,
+                             colour = "grey30", lineheight = 1) +
+      scale_x_continuous(limits = c(0, 1)) + scale_y_continuous(limits = c(0, 1)) +
+      labs(title = spec$title, x = " ") + panel_theme + theme(axis.text = element_blank())
+    return(list(plot = p, stats = NULL))
+  }
   dd <- copy(spec$dd)[!is.na(x) & !is.na(get(ctx$y_col))]
   dd[, y := as.numeric(get(ctx$y_col))]
   y_br <- inner_breaks(ctx$y_lim)
@@ -574,26 +648,33 @@ make_panel <- function(key, ctx) {
   list(plot = p, stats = st)
 }
 
-#' Build, draw and save one version of the figure
+#' Build, draw and save one version of the figure for one sample set
+#'
+#' Layout: header row, then two rows of four panel slots. The left half
+#' ("Accuracy by organism") takes the set's `left` slots (panels, "legend",
+#' "note" or "legend_note"). The right half ("Accuracy by sampling parameter")
+#' always shows cells, share of species, evenness and clustering.
 #'
 #' @param dv_name Name in dv_versions ("abs_prop_error" or "signed_prop_error").
+#' @param set_name Name in sample_sets ("main" or "organism_like").
 #' @param verbose Logical. Default TRUE.
-#' @return data.table of panel statistics.
-plot_significant_effects <- function(dv_name, verbose = TRUE) {
+#' @return data.table of panel statistics (with the sample-set name).
+plot_significant_effects <- function(dv_name, set_name, verbose = TRUE) {
   dv_spec <- dv_versions[[dv_name]]
-  if (verbose) message("== ", dv_name, " ==")
-  keys <- c(block_left, block_right)
+  set     <- sample_sets[[set_name]]
+  if (verbose) message("== ", set_name, " / ", dv_name, " ==")
+  keys <- names(set$specs)
   # One y-scale shared by every panel, from the rows the panels show
-  y_all <- unlist(lapply(keys, function(k) panel_specs[[k]]$dd[[dv_spec$col]]))
+  y_all <- unlist(lapply(keys, function(k) set$specs[[k]]$dd[[dv_spec$col]]))
   y_lim <- if (dv_spec$signed) {
     span <- diff(range(y_all, na.rm = TRUE))
     c(min(y_all, na.rm = TRUE) - 0.04 * span, max(y_all, na.rm = TRUE) + 0.18 * span)
   } else c(0, max(y_all, na.rm = TRUE) * 1.18)
-  panels <- lapply(setNames(keys, keys), function(k)
-    make_panel(k, list(dv = dv_name, y_col = dv_spec$col, y_lim = y_lim, signed = dv_spec$signed)))
+  ctx <- list(dv = dv_name, y_col = dv_spec$col, y_lim = y_lim, signed = dv_spec$signed)
+  panels <- lapply(setNames(keys, keys), function(k) make_panel(set$specs[[k]], k, ctx))
   g <- lapply(panels, function(pn) ggplotGrob(pn$plot))
 
-  # Legend + data note fill the free slot of the organism block
+  # Legend and data note for the free slot(s) of the organism block
   leg_dat <- data.frame(x = 1:2, y = 1, direction = factor(c("under", "over"), levels = c("under", "over")),
                         fp_run = c("FALSE", "TRUE"))
   leg_plot <- ggplot(leg_dat, aes(x, y, fill = direction, shape = fp_run)) +
@@ -602,46 +683,44 @@ plot_significant_effects <- function(dv_name, verbose = TRUE) {
            shape = guide_legend(order = 2, override.aes = list(fill = "grey70", size = 4))) +
     theme_void() + theme(legend.position = "bottom", legend.direction = "vertical", legend.box = "vertical",
                          legend.text = element_text(face = "bold", size = 12))
-  leg  <- gtable::gtable_filter(ggplotGrob(leg_plot), "guide-box")
-  note <- textGrob(paste0("Each panel uses only the simulation test\n",
-                          "that varied that characteristic, at the\n",
-                          "baseline settings (fill_animals = FALSE,\n",
-                          "all three fit parameters, no completeness\n",
-                          "floor). Both fill_plants levels, run on\n",
-                          "the same samples: one point per sample\n",
-                          "and fill_plants level. Clustering: measured\n",
-                          clust_note),
-                   gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05))
-  slot <- arrangeGrob(leg, note, ncol = 1, heights = unit(c(1.2, 1), "null"))
+  leg_gt <- ggplotGrob(leg_plot)                               # the guide grob itself, so it centres in its slot
+  leg_i  <- which(grepl("guide-box", leg_gt$layout$name) &
+                    !vapply(leg_gt$grobs, inherits, logical(1), "zeroGrob"))[1]
+  g$legend <- leg_gt$grobs[[leg_i]]
+  g$note   <- textGrob(set$note, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05))
+  g$legend_note <- arrangeGrob(g$legend, g$note, ncol = 1, heights = unit(c(1.2, 1), "null"))
 
   ylab <- textGrob(dv_spec$ylab, rot = 90, gp = gpar(fontsize = 15, lineheight = 0.95))
   sep  <- linesGrob(x = unit(c(0.5, 0.5), "npc"), y = unit(c(0.03, 0.97), "npc"),
                     gp = gpar(col = "grey60", lwd = 1.2))
   widths <- unit.c(unit(1.3, "cm"), unit(c(1, 1), "null"), unit(0.7, "cm"), unit(c(1, 1), "null"))
-  row1 <- arrangeGrob(grobs = list(ylab, g$true_richness, g$true_endemism, sep, g$n_cells, g$share_species),
-                      nrow = 1, widths = widths)
-  row2 <- arrangeGrob(grobs = list(ylab, g$organism_like, slot, sep, g$evenness, g$clustering),
-                      nrow = 1, widths = widths)
+  make_row <- function(left2, right2) arrangeGrob(grobs = c(list(ylab), g[left2], list(sep), g[right2]),
+                                                  nrow = 1, widths = widths)
+  row1 <- make_row(set$left[1:2], block_right[1:2])
+  row2 <- make_row(set$left[3:4], block_right[3:4])
   head_gp <- gpar(fontsize = 17, fontface = "bold", col = "grey20")
-  header <- arrangeGrob(grobs = list(nullGrob(), textGrob("Accuracy by organism", gp = head_gp), nullGrob(),
+  head_left <- if (set_name == "organism_like") "Organism-like samples: accuracy by organism" else "Accuracy by organism"
+  header <- arrangeGrob(grobs = list(nullGrob(), textGrob(head_left, gp = head_gp), nullGrob(),
                                      textGrob("Accuracy by sampling parameter", gp = head_gp)),
                         nrow = 1, widths = unit.c(unit(1.3, "cm"), unit(2, "null"), unit(0.7, "cm"), unit(2, "null")))
   fig <- arrangeGrob(header, row1, row2, ncol = 1,
                      heights = unit.c(unit(0.9, "cm"), unit(c(1, 1), "null")))
 
   w <- (1.3 + 0.7) / 2.54 + 4 * 3.8; h <- 2 * 4.4 + 0.9 / 2.54
+  stem <- paste0("sim_significant_effects_", set$file_tag, dv_name)
   for (ext in c("png", "pdf", "svg")) {
-    f <- file.path(out_dir, paste0("sim_significant_effects_", dv_name, ".", ext))
+    f <- file.path(out_dir, paste0(stem, ".", ext))
     switch(ext,
            png = png(f, width = w, height = h, units = "in", res = 150),
            pdf = cairo_pdf(f, width = w, height = h),
            svg = svglite::svglite(f, width = w, height = h))
     grid.newpage(); grid.draw(fig); invisible(dev.off())
   }
-  if (verbose) message("  wrote ", file.path(out_dir, paste0("sim_significant_effects_", dv_name, ".png / .pdf / .svg")))
-  rbindlist(lapply(panels, `[[`, "stats"))
+  if (verbose) message("  wrote ", file.path(out_dir, paste0(stem, ".png / .pdf / .svg")))
+  cbind(sample_set = set_name, rbindlist(lapply(panels, `[[`, "stats")))
 }
 
-stats <- rbindlist(lapply(names(dv_versions), plot_significant_effects))
+stats <- rbindlist(lapply(names(sample_sets), function(set_name)
+  rbindlist(lapply(names(dv_versions), plot_significant_effects, set_name = set_name))))
 fwrite(stats, file.path(out_dir, "sim_significant_effects_stats.csv"))
-print(stats)
+print(stats[, .(sample_set, dv, panel, n, r2 = round(r2, 3), eta2 = round(eta2, 3), p_value = signif(p_value, 2))])

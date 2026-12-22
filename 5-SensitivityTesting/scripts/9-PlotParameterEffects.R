@@ -38,10 +38,18 @@
 # (2026-12-17) because it cannot change the estimate, and no other run_animal_model
 # setting was tested in this round (AmAni.testParamsSim.R, sim_setting_axes).
 #
+# Two sample sets, each drawn as its own figure (sample_sets below):
+#   main           every simulation test EXCEPT the organism-like samples
+#   organism_like  roach-, beetle- and butterfly-like samples only, same panels.
+#                  Their sampling evenness panel uses all of them (in main it
+#                  uses the variedSiteEvenness test). Their sampling parameters
+#                  vary together by design, so panels are not independent tests.
+#
 # Output (5-SensitivityTesting/results/p_significant_effects/):
-#   sim_parameter_effects_abs_prop_error.png / .pdf / .svg
-#   sim_parameter_effects_signed_prop_error.png / .pdf / .svg
-#   sim_parameter_effects_stats.csv   n and test statistics of every panel x DV
+#   sim_parameter_effects_<dv>.png / .pdf / .svg                 main set
+#   sim_parameter_effects_organism_like_<dv>.png / .pdf / .svg   organism-like set
+#     (<dv> = abs_prop_error or signed_prop_error)
+#   sim_parameter_effects_stats.csv   n and test statistics of every set x DV x panel
 #
 # Usage (from the project root, after 5-IDParamSens.2.R):
 #   Rscript 5-SensitivityTesting/scripts/9-PlotParameterEffects.R
@@ -267,37 +275,65 @@ lm_panel <- function(dd, title, xlab, key, ctx) {
   list(plot = p, stats = st)
 }
 
-# ── Panel data (identical for both DV versions) ─────────────────────────────────
-message("Panel data ...")
-d_sweep <- d_all[!is.na(completeness_floor)]                      # Chao1 completeness sweep (fill_plants = FALSE)
-d_fi <- balance_focal(d_all, c("fill_plants", "fill_animals"))
-d_fi[, x := factor(paste(fill_plants, fill_animals),
-                   levels = c("FALSE FALSE", "FALSE TRUE", "TRUE FALSE", "TRUE TRUE"),
-                   labels = c("None", "Animals", "Plants", "Animals\n& Plants"))]
-d_fi <- pair_samples(d_fi, by_x = TRUE)
-d_fit <- balance_focal(d_all, c("fit_params", "fill_plants"))
-d_fit[, x := factor(fit_params,
-                    levels = c("amplitude", "amplitude, meanlog", "amplitude, meanlog, sdlog", "amplitude, sdlog"),
-                    labels = c("Amplitude", "Amplitude,\nmean", "Amplitude,\nmean, S.D.", "Amplitude,\nS.D."))]
-d_fit <- pair_samples(d_fit, by_x = TRUE)
-d_base_fp <- balance_focal(d_all, "fill_plants")                  # baseline settings, both fill_plants levels
-d_even  <- pair_samples(d_base_fp[organism_group == "variedSiteEvenness"][, x := as.numeric(sampling_evenness)])
-d_comp  <- pair_samples(copy(d_base_fp)[!is.na(comp_mean)][, x := comp_mean])
-d_floor <- copy(d_sweep)[, x := completeness_floor]
-d_nfilt <- copy(d_sweep)[, x := n_cells_filtered]
+# ── Sample sets ─────────────────────────────────────────────────────────────────
+# main          every simulation test EXCEPT the organism-like samples
+# organism_like roach-, beetle- and butterfly-like samples only (10 designs x 4
+#               replicates, all from the baseline truth). Their sampling
+#               parameters (cells, share of species, evenness, clustering) vary
+#               together by design, so their panels are not independent tests.
+org_groups <- c("roach", "beetle", "butterfly")
+sample_sets <- list(
+  main          = list(rows = !d_all$organism_group %in% org_groups, file_tag = "",
+                       # sampling evenness: the test designed to vary it
+                       even_rows = function(dd) dd[organism_group == "variedSiteEvenness"],
+                       caption = "All simulation tests except the organism-like samples"),
+  organism_like = list(rows = d_all$organism_group %in% org_groups, file_tag = "organism_like_",
+                       even_rows = function(dd) dd,
+                       caption = paste0("Organism-like samples only (roach-, beetle- and butterfly-like; ",
+                                        "parameters vary together by design)")))
+
+#' Panel data of one sample set (identical for both DV versions)
+#'
+#' @param set_name Name in sample_sets.
+#' @param verbose Logical. Default TRUE.
+#' @return Named list of panel data.tables (fi, fit, even, comp, floor, nfilt).
+build_panel_data <- function(set_name, verbose = TRUE) {
+  set <- sample_sets[[set_name]]
+  d_set <- d_all[set$rows]
+  if (verbose) message("Panel data [", set_name, "]: ", nrow(d_set), " rows")
+  d_sweep <- d_set[!is.na(completeness_floor)]                    # Chao1 completeness sweep (fill_plants = FALSE)
+  d_fi <- balance_focal(d_set, c("fill_plants", "fill_animals"), verbose)
+  d_fi[, x := factor(paste(fill_plants, fill_animals),
+                     levels = c("FALSE FALSE", "FALSE TRUE", "TRUE FALSE", "TRUE TRUE"),
+                     labels = c("None", "Animals", "Plants", "Animals\n& Plants"))]
+  d_fit <- balance_focal(d_set, c("fit_params", "fill_plants"), verbose)
+  d_fit[, x := factor(fit_params,
+                      levels = c("amplitude", "amplitude, meanlog", "amplitude, meanlog, sdlog", "amplitude, sdlog"),
+                      labels = c("Amplitude", "Amplitude,\nmean", "Amplitude,\nmean, S.D.", "Amplitude,\nS.D."))]
+  d_base_fp <- balance_focal(d_set, "fill_plants", verbose)       # baseline settings, both fill_plants levels
+  list(fi    = pair_samples(d_fi, by_x = TRUE, verbose),
+       fit   = pair_samples(d_fit, by_x = TRUE, verbose),
+       even  = pair_samples(set$even_rows(d_base_fp)[, x := as.numeric(sampling_evenness)], verbose = verbose),
+       comp  = pair_samples(copy(d_base_fp)[!is.na(comp_mean)][, x := comp_mean], verbose = verbose),
+       floor = copy(d_sweep)[, x := completeness_floor],
+       nfilt = copy(d_sweep)[, x := n_cells_filtered])
+}
 
 #' Build, draw and save one version of the figure
 #'
 #' @param dv_name Name in dv_versions ("abs_prop_error" or "signed_prop_error").
+#' @param set_name Name in sample_sets.
+#' @param pd Panel data from build_panel_data().
 #' @param verbose Logical. Default TRUE.
-#' @return data.table of panel statistics (with the DV name).
-plot_parameter_effects <- function(dv_name, verbose = TRUE) {
+#' @return data.table of panel statistics (with the DV and sample-set names).
+plot_parameter_effects <- function(dv_name, set_name, pd, verbose = TRUE) {
   dv_spec <- dv_versions[[dv_name]]
-  if (verbose) message("== ", dv_name, " ==")
+  set     <- sample_sets[[set_name]]
+  if (verbose) message("== ", set_name, " / ", dv_name, " ==")
   set_y <- function(dd) copy(dd)[, y := as.numeric(get(dv_spec$col))]
 
   # One y-scale for every panel, from the rows the panels show
-  y_all <- unlist(lapply(list(d_fi, d_fit, d_even, d_comp, d_floor, d_nfilt), `[[`, dv_spec$col))
+  y_all <- unlist(lapply(pd, `[[`, dv_spec$col))
   y_lim <- if (dv_spec$signed) {
     span <- diff(range(y_all))
     c(min(y_all) - 0.04 * span, max(y_all) + 0.15 * span)
@@ -305,12 +341,12 @@ plot_parameter_effects <- function(dv_name, verbose = TRUE) {
   ctx <- list(dv = dv_name, y_lim = y_lim, signed = dv_spec$signed)
 
   panels <- list(
-    box_panel(set_y(d_fi),    "Animal & Plant\nFilling", "Range filling combinations", "fill_interaction", ctx),
-    lm_panel(set_y(d_even),   "Sampling\nEvenness", "Sampling evenness", "sampling_evenness", ctx),
-    lm_panel(set_y(d_comp),   "Animal Site\nCompleteness", "Mean Chao1 cell completeness", "comp_mean", ctx),
-    lm_panel(set_y(d_floor),  "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor", ctx),
-    lm_panel(set_y(d_nfilt),  "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered", ctx),
-    box_panel(set_y(d_fit),   "Model Fitting\nParameters", "Log-normal fit parameters", "fit_params", ctx))
+    box_panel(set_y(pd$fi),   "Animal & Plant\nFilling", "Range filling combinations", "fill_interaction", ctx),
+    lm_panel(set_y(pd$even),  "Sampling\nEvenness", "Sampling evenness", "sampling_evenness", ctx),
+    lm_panel(set_y(pd$comp),  "Animal Site\nCompleteness", "Mean Chao1 cell completeness", "comp_mean", ctx),
+    lm_panel(set_y(pd$floor), "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor", ctx),
+    lm_panel(set_y(pd$nfilt), "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered", ctx),
+    box_panel(set_y(pd$fit),  "Model Fitting\nParameters", "Log-normal fit parameters", "fit_params", ctx))
 
   # ── Assemble (2 x 3, row labels on the left) ──
   grobs <- lapply(panels, function(pn) ggplotGrob(pn$plot))
@@ -328,23 +364,28 @@ plot_parameter_effects <- function(dv_name, verbose = TRUE) {
     theme_void() + theme(legend.position = "bottom", legend.box = "horizontal",
                          legend.text = element_text(face = "bold", size = 12),
                          legend.spacing.x = unit(1, "cm"))
-  leg <- gtable::gtable_filter(ggplotGrob(leg_plot), "guide-box")
-  fig <- arrangeGrob(grobs = c(row_grobs, list(leg)), ncol = 1,
-                     heights = unit.c(rep(unit(1, "null"), 2), unit(1.1, "cm")))
+  leg  <- gtable::gtable_filter(ggplotGrob(leg_plot), "guide-box")
+  foot <- textGrob(set$caption, gp = gpar(fontsize = 10, col = "grey30"))
+  fig <- arrangeGrob(grobs = c(row_grobs, list(leg, foot)), ncol = 1,
+                     heights = unit.c(rep(unit(1, "null"), 2), unit(1.1, "cm"), unit(0.5, "cm")))
 
-  w <- 1 / 2.54 + 3 * 4.2; h <- 2 * 4.3 + 0.5
+  w <- 1 / 2.54 + 3 * 4.2; h <- 2 * 4.3 + 0.7
+  stem <- paste0("sim_parameter_effects_", set$file_tag, dv_name)
   for (ext in c("png", "pdf", "svg")) {
-    f <- file.path(out_dir, paste0("sim_parameter_effects_", dv_name, ".", ext))
+    f <- file.path(out_dir, paste0(stem, ".", ext))
     switch(ext,
            png = png(f, width = w, height = h, units = "in", res = 150),
            pdf = cairo_pdf(f, width = w, height = h),
            svg = svglite::svglite(f, width = w, height = h))
     grid.newpage(); grid.draw(fig); invisible(dev.off())
   }
-  if (verbose) message("  wrote ", file.path(out_dir, paste0("sim_parameter_effects_", dv_name, ".png / .pdf / .svg")))
-  rbindlist(lapply(panels, `[[`, "stats"))
+  if (verbose) message("  wrote ", file.path(out_dir, paste0(stem, ".png / .pdf / .svg")))
+  cbind(sample_set = set_name, rbindlist(lapply(panels, `[[`, "stats")))
 }
 
-stats <- rbindlist(lapply(names(dv_versions), plot_parameter_effects))
+stats <- rbindlist(lapply(names(sample_sets), function(set_name) {
+  pd <- build_panel_data(set_name)
+  rbindlist(lapply(names(dv_versions), plot_parameter_effects, set_name = set_name, pd = pd))
+}))
 fwrite(stats, file.path(out_dir, "sim_parameter_effects_stats.csv"))
-print(stats)
+print(stats[, .(sample_set, dv, panel, n, eta2, p_value)])
