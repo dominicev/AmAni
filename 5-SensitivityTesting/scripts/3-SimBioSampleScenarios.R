@@ -53,11 +53,14 @@
   # would run as extra samples. Section 3 skips samples that already exist,
   # so it can be sourced again after an interruption.
   sim_bio_sections <- 3L
-  # Section 3 (organism-like designs on the richness truths): truth levels and
-  # replicates. Levels: "low" = 1K, "medium" = 10K, "high" = 100K species;
-  # add "highest" for 1M (several GB in memory and much larger samples).
-  sim_org_rich_levels     <- c("low", "medium", "high")
-  sim_org_rich_replicates <- 1:4
+  # Section 3 (organism-like designs on the richness and endemism truths):
+  # truth levels and replicates. Richness: "low" = 1K, "medium" = 10K,
+  # "high" = 100K species; add "highest" for 1M (several GB in memory, much
+  # larger samples). Endemism: the four truths of 1-SimTruthScenarios.R TRUTH 4
+  # (21,578 species; mean range 5.6, 9.8, 17.1, 29.9 cells). character(0) = none.
+  sim_org_rich_levels  <- c("low", "medium", "high")
+  sim_org_endem_levels <- c("range6", "range10", "range17", "range30")
+  sim_org_replicates   <- 1:4
 }
 
 
@@ -265,40 +268,58 @@ results <- output_sample_results(
 }  # end section 2
 
 
-#4. Organism-like designs on the richness truths############################
+#4. Organism-like designs on the richness and endemism truths############################
 # The roach-, beetle- and butterfly-like samples of 2-SimBaselSampleScenarios.R
-# (sections 7-9) all come from the baseline truth (43,156 species), so they
-# cannot show how accuracy changes with true richness, which the
-# variRichSampling test found to be a strong predictor of error. This section
-# draws the SAME 10 designs from the richness truths of section 2, 4
-# replicates each (as on the baseline truth). The baseline-truth samples are
-# kept: with the default levels they sit between 10K and 100K species.
+# (sections 7-9) all come from the baseline truth (43,156 species, mean range
+# 17.5 cells), so they cannot show how accuracy changes with true richness or
+# endemism, both predictors of error in the variRichSampling /
+# variEndemSampling tests. This section draws the SAME 10 designs, 4
+# replicates each (as on the baseline truth), from
+#   - the richness truths of section 2 (sim_org_rich_levels; 1K-100K species),
+#   - the organism endemism truths of 1-SimTruthScenarios.R TRUTH 4
+#     (sim_org_endem_levels; 21,578 species, mean range 5.6-29.9 cells).
+# The baseline-truth samples are kept and sit inside both ranges.
 #
-# Names: scenario "Richness.<level>", so AmAni.testParamsSim.R and
+# Names: scenario "<Richness|Endemism>.<level>", so AmAni.testParamsSim.R and
 # 5-IDParamSens.2.R score every sample against its own truth (and redraw it
 # from that truth); sampling level = the organism code of script 2 (blatt /
 # coleo / butter); prefix = the script 2 set (roachLike ... butterflyLike4).
-# Example: Richness.low_blatt_roachLike2.sample_<stamp>.RData. The test name
+# Example: Endemism.range6_blatt_roachLike2.sample_<stamp>.RData. The test name
 # (prefix) still contains "Like", so sim_test_pattern already picks them up,
 # and 5-IDParamSens.2.R assigns the organism group from it.
 #
-# Seeds: replicate r, truth level k (position in richness_truth_levels) and
-# design d get  7261 + 100000 * (r - 1) + 3000 + 100 * k + d,  inside this
-# script's section-3 block and independent of which levels are drawn, so
-# adding "highest" later does not change the other samples. A sample whose
-# seed is already in a summary CSV of its set is skipped.
+# Seeds: replicate r, truth level k (position in org_truth_level_order of its
+# type) and design d get  7261 + 100000 * (r - 1)  plus
+#   Richness: 3000 + 100 * k + d        (3101 - 3510)
+#   Endemism: 3600 + 10 * (k - 1) + d   (3601 - 3700)
+# inside this script's section-3 block and independent of which levels are
+# drawn, so adding a level later does not change the other samples. A sample
+# whose seed is already in a summary CSV of its set is skipped.
 #
-# NOTE: the richness truths are more endemic than the baseline truth (mean
-# range 10-11 cells, median 2, against 17.5 and 4), so true richness is not
-# the only difference between these samples and the baseline-truth ones.
+# NOTE: richness and endemism are not fully separated. The richness truths are
+# more endemic than the baseline truth (mean range 10-11 cells, median 2,
+# against 17.5 and 4); the endemism truths have half the baseline richness.
 if (3L %in% sim_bio_sections) {
 start_seed_section(3, base = sim_seed_base)
 
-# All richness truth levels in section-2 order: the position sets the latent
-# abundance seed (add_abundance_to_truths(seed_offset = 20L)), which the
-# redraws of AmAni.testParamsSim.R repeat (sim_truth_levels_redraw$Richness).
-richness_truth_levels <- c("veryLow", "low", "medium", "high", "highest")
-stopifnot(all(sim_org_rich_levels %in% richness_truth_levels))
+# All truth levels of each type in the order of sections 1-2 (and TRUTH 4 for
+# the endemism levels after "true"): the position sets the latent abundance
+# seed (sim_abundance_seed + offset + position), which the redraws of
+# AmAni.testParamsSim.R repeat (sim_truth_levels_redraw). KEEP EQUAL.
+org_truth_level_order <- list(
+  Endemism = c("veryLow", "low", "medium", "high", "sample", "true",
+               "range6", "range10", "range17", "range30"),
+  Richness = c("veryLow", "low", "medium", "high", "highest"))
+org_truth_abundance_offset <- c(Endemism = 10L, Richness = 20L)
+stopifnot(all(sim_org_rich_levels %in% org_truth_level_order$Richness),
+          all(sim_org_endem_levels %in% org_truth_level_order$Endemism))
+# One row per truth to sample (endemism first: the smaller truths)
+org_truths <- data.frame(
+  dataset_type = c(rep("Endemism", length(sim_org_endem_levels)), rep("Richness", length(sim_org_rich_levels))),
+  level        = c(sim_org_endem_levels, sim_org_rich_levels),
+  stringsAsFactors = FALSE)
+org_truths$level_idx <- mapply(function(type, level) match(level, org_truth_level_order[[type]]),
+                               org_truths$dataset_type, org_truths$level)
 
 # The 10 organism-like designs, as in 2-SimBaselSampleScenarios.R sections 7-9
 # (checked against that script's summary CSVs below)
@@ -366,15 +387,19 @@ check_org_designs <- function(designs, org_summaries, verbose = TRUE) {
   invisible(TRUE)
 }
 
-#' Seed of one organism-like sample on a richness truth
+#' Seed of one organism-like sample on a richness or endemism truth
 #'
 #' @param replicate Integer replicate number.
-#' @param level_idx Integer position of the truth level in richness_truth_levels.
+#' @param dataset_type "Richness" or "Endemism".
+#' @param level_idx Integer position of the truth level in org_truth_level_order.
 #' @param design_idx Integer row of org_rich_designs.
 #' @return Integer seed (see the section header).
-org_rich_seed <- function(replicate, level_idx, design_idx) {
-  as.integer(7261L + 100000L * (as.integer(replicate) - 1L) + 3000L +
-               100L * as.integer(level_idx) + as.integer(design_idx))
+org_truth_seed <- function(replicate, dataset_type, level_idx, design_idx) {
+  level_offset <- switch(dataset_type,
+                         Richness = 3000L + 100L * as.integer(level_idx),
+                         Endemism = 3600L + 10L * (as.integer(level_idx) - 1L),
+                         stop("Unknown dataset type: ", dataset_type))
+  as.integer(7261L + 100000L * (as.integer(replicate) - 1L) + level_offset + as.integer(design_idx))
 }
 
 #' Wait until the clock reaches a new second
@@ -392,21 +417,24 @@ wait_for_new_stamp <- function(last_stamp) {
 org_summaries <- read_org_set_summaries(org_rich_designs$prefix, output_folder)
 check_org_designs(org_rich_designs, org_summaries)
 
-n_planned <- length(sim_org_rich_levels) * length(sim_org_rich_replicates) * nrow(org_rich_designs)
-message("Organism-like designs on the richness truths: ", length(sim_org_rich_levels), " levels (",
-        paste(sim_org_rich_levels, collapse = ", "), ") x ", length(sim_org_rich_replicates),
-        " replicates x ", nrow(org_rich_designs), " designs = ", n_planned, " samples")
+n_planned <- nrow(org_truths) * length(sim_org_replicates) * nrow(org_rich_designs)
+message("Organism-like designs on the alternative truths: ", nrow(org_truths), " truths (",
+        paste(org_truths$dataset_type, org_truths$level, sep = ".", collapse = ", "), ") x ",
+        length(sim_org_replicates), " replicates x ", nrow(org_rich_designs), " designs = ",
+        n_planned, " samples")
 
 n_drawn   <- 0L
 n_skipped <- 0L
 last_stamp <- ""
 # Truth level outer: each truth is loaded (and given its latent abundances) once
-for (level in sim_org_rich_levels) {
-  level_idx <- match(level, richness_truth_levels)
-  scenario  <- paste0("Richness.", level)
+for (t in seq_len(nrow(org_truths))) {
+  dataset_type <- org_truths$dataset_type[t]
+  level        <- org_truths$level[t]
+  level_idx    <- org_truths$level_idx[t]
+  scenario     <- paste0(dataset_type, ".", level)
   planned   <- expand.grid(design_idx = seq_len(nrow(org_rich_designs)),
-                           replicate  = sim_org_rich_replicates)
-  planned$seed <- org_rich_seed(planned$replicate, level_idx, planned$design_idx)
+                           replicate  = sim_org_replicates)
+  planned$seed <- org_truth_seed(planned$replicate, dataset_type, level_idx, planned$design_idx)
   done_keys <- if (is.null(org_summaries)) character(0) else
     paste(org_summaries$prefix, org_summaries$scenario, org_summaries$seed)
   planned$done <- paste(org_rich_designs$prefix[planned$design_idx], scenario, planned$seed) %in% done_keys
@@ -416,13 +444,13 @@ for (level in sim_org_rich_levels) {
     next
   }
 
-  # Truth of this level, from the truth set section 2 used, with the latent
-  # abundances section 2 gave it (same seed)
-  truth_file <- truth_files$file[truth_files$dataset_type == "Richness" & truth_files$level == level]
+  # Truth of this level, from the newest truth set of its type, with the latent
+  # abundances sections 1-2 give the truths of that type (same seed rule)
+  truth_file <- truth_files$file[truth_files$dataset_type == dataset_type & truth_files$level == level]
   if (length(truth_file) != 1) stop("Expected one ", scenario, " truth in ", data_folder, ", found ", length(truth_file))
   truth <- load_truth_dataset(truth_file, verbose = TRUE)
   truth <- assign_latent_abundance(truth, empirical_counts, abundance_col = sim_abundance_col,
-                                   seed = sim_abundance_seed + 20L + level_idx)
+                                   seed = sim_abundance_seed + org_truth_abundance_offset[[dataset_type]] + level_idx)
 
   # Replicate before design: one design's files are written 9 calls apart
   for (p in which(!planned$done)) {
@@ -457,7 +485,7 @@ for (level in sim_org_rich_levels) {
   rm(truth, result, results)
   invisible(gc(verbose = FALSE))
 }
-message("Section 3 (organism-like designs on the richness truths) finished: ", n_drawn, " samples drawn, ", n_skipped, " already present (of ", n_planned, ")")
+message("Section 3 (organism-like designs on the richness and endemism truths) finished: ", n_drawn, " samples drawn, ", n_skipped, " already present (of ", n_planned, ")")
 }  # end section 3
 
 

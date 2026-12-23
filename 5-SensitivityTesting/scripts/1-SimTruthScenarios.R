@@ -819,3 +819,204 @@ for (nm in names(all_comm_R)) {
   #write.csv(df, outfile, row.names = FALSE)
 }
 
+
+
+################TRUTH 4: ENDEMISM LEVELS FOR THE ORGANISM-LIKE SAMPLES (2026-12-23)######################
+# The roach-, beetle- and butterfly-like sampling designs (2-SimBaselSampleScenarios.R
+# sections 7-9) are drawn from the baseline truth and, by 3-SimBioSampleScenarios.R
+# section 3, from the richness truths. This section adds four truths that vary
+# ENDEMISM (mean range size) for those designs.
+#
+# Levels: four mean range sizes, evenly spaced on a log scale, from the lowest
+# mean range of the current truths (endemism and richness summaries; 5.6 cells,
+# the 100-species richness truth) up to the bird range maps (mean 2,242 cells
+# for Tyrannidae within the simulation grid, 6-GroundTruthTesting) or, if lower,
+# org_endem_top_share of the largest mean range reachable WITHOUT repeating a
+# species. That cap binds: the widest baseline species covers 932 cells and the
+# 21,578 widest-ranged species average 33 cells, so the top level is ~30 cells.
+# Species are never repeated (no copies of the same range, unlike the richness
+# truths).
+#
+# Draw: 21,578 species (as the endemism truths of TRUTH 2, sample_frac = 0.5)
+# without replacement, with probability proportional to n_cells^beta; beta is
+# solved per level so the truth's mean range hits the target (beta < 0 favours
+# small ranges, beta > 0 large ones).
+#
+# Output: a NEW endemism truth set (new timestamp) that holds every level of
+# the previous endemism set (files copied unchanged) plus the four new levels,
+# named "range<mean range, rounded>" (range6, range10, range17, range30). The
+# scripts resolve each sample's truth as the newest set written at or before the
+# sample, so both old and new samples find their truth in this set, and a redraw
+# of an old endemism sample finds an identical copy of its truth.
+#
+# Run this section on its own after the setup block at the top of the script
+# and the definition of write_truth_cell_richness() (export block of TRUTH 2):
+# it reads only the baseline truth and the current truth summaries.
+{
+  if (!exists("write_truth_cell_richness")) {
+    stop("Define write_truth_cell_richness() first (export block of TRUTH 2).")
+  }
+  org_endem_richness  <- 21578L  # species per truth, as the TRUTH 2 endemism truths
+  org_endem_bird_max  <- 2242    # mean range of Tyrannidae range maps in the simulation grid (cells)
+  org_endem_top_share <- 0.9     # top level = this share of the largest mean range without repeats
+  org_endem_n_levels  <- 4L
+  org_endem_seed      <- 20261223L
+  org_endem_truth_dir <- output_folder
+
+  #' Newest summary CSV of one truth type
+  #'
+  #' @param truth_dir Folder of the truth datasets.
+  #' @param prefix "endemismSamples" or "richnessSamples".
+  #' @return list: stamp, file, table (data.frame).
+  read_newest_truth_summary <- function(truth_dir, prefix) {
+    summary_pattern <- paste0("^", prefix, "\\.summary_([0-9]{8}_[0-9]{6})\\.csv$")
+    summary_files   <- sort(list.files(truth_dir, pattern = summary_pattern))
+    if (length(summary_files) == 0) stop("No ", prefix, ".summary_*.csv in ", truth_dir)
+    newest <- summary_files[length(summary_files)]
+    list(stamp = sub(summary_pattern, "\\1", newest),
+         file  = file.path(truth_dir, newest),
+         table = read.csv(file.path(truth_dir, newest), stringsAsFactors = FALSE))
+  }
+
+  #' Species drawn without replacement with probability proportional to n_cells^beta
+  #'
+  #' Efraimidis-Spirakis weighted sampling: each species gets the key
+  #' log(u) / w (u uniform, w = n_cells^beta) and the n_species largest keys are
+  #' drawn. With the same `u`, the draw changes smoothly with beta.
+  #'
+  #' @param species_ranges data.table: species, n_cells.
+  #' @param n_species Integer. Species to draw.
+  #' @param beta Numeric. Tilt exponent.
+  #' @param u Numeric vector of uniform draws, one per row of species_ranges.
+  #' @return The drawn rows of species_ranges.
+  tilted_species_sample <- function(species_ranges, n_species, beta, u) {
+    sample_keys <- log(u) * exp(-beta * log(species_ranges$n_cells))
+    species_ranges[order(-sample_keys)[seq_len(n_species)]]
+  }
+
+  #' Solve the tilt exponent that gives a target mean range size
+  #'
+  #' @param species_ranges data.table: species, n_cells.
+  #' @param n_species Integer. Species per truth.
+  #' @param target Numeric. Target mean range size (cells).
+  #' @param seed Integer. Seed of the uniform draws.
+  #' @param beta_bounds Numeric(2). Search interval of beta.
+  #' @param verbose Logical. Default TRUE.
+  #' @return list: beta, sampled (rows of species_ranges), mean_range, target, seed.
+  solve_endemism_tilt <- function(species_ranges, n_species, target, seed,
+                                  beta_bounds = c(-15, 15), verbose = TRUE) {
+    set.seed(seed)
+    u <- runif(nrow(species_ranges))
+    mean_at <- function(beta) mean(tilted_species_sample(species_ranges, n_species, beta, u)$n_cells)
+    lo <- beta_bounds[1]; hi <- beta_bounds[2]
+    if (mean_at(lo) > target || mean_at(hi) < target) {
+      stop("Target mean range ", round(target, 2), " is outside what beta in [",
+           lo, ", ", hi, "] reaches (", round(mean_at(lo), 2), " - ", round(mean_at(hi), 2), ").")
+    }
+    # Bisection: the mean range rises with beta
+    for (iter in 1:60) {
+      mid <- (lo + hi) / 2
+      if (mean_at(mid) < target) lo <- mid else hi <- mid
+    }
+    sampled <- tilted_species_sample(species_ranges, n_species, hi, u)
+    if (verbose) {
+      message(sprintf("  target %.2f cells: beta = %.3f, mean range %.2f, median %g, max %d",
+                      target, hi, mean(sampled$n_cells), median(sampled$n_cells), max(sampled$n_cells)))
+    }
+    list(beta = hi, sampled = sampled, mean_range = mean(sampled$n_cells), target = target, seed = seed)
+  }
+
+  # 1. Baseline truth and the range size (occupied cells) of each species
+  base_env <- new.env()
+  load("./5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData", envir = base_env)
+  base_truth <- data.table::as.data.table(base_env$animal_grid)
+  rm(base_env)
+  base_truth[, species := scientificName]
+  base_ranges <- unique(base_truth[, .(species, grid_id)])[, .(n_cells = .N), by = species]
+  message("Baseline truth: ", nrow(base_ranges), " species, mean range ",
+          round(mean(base_ranges$n_cells), 2), " cells (median ", median(base_ranges$n_cells),
+          ", max ", max(base_ranges$n_cells), ")")
+
+  # 2. Lowest mean range of the current truths. The richness summary has no
+  #    mean_range_size column; with one row per species x cell, its
+  #    mean_obs_per_species is the mean range size.
+  prev_endem <- read_newest_truth_summary(org_endem_truth_dir, "endemismSamples")
+  prev_rich  <- read_newest_truth_summary(org_endem_truth_dir, "richnessSamples")
+  current_ranges <- c(setNames(prev_endem$table$mean_range_size, paste0("Endemism.", prev_endem$table$scenario)),
+                      setNames(prev_rich$table$mean_obs_per_species, paste0("Richness.", prev_rich$table$scenario)))
+  range_low <- min(current_ranges)
+  message("Lowest mean range of the current truths: ", round(range_low, 2), " cells (",
+          names(current_ranges)[which.min(current_ranges)], ")")
+
+  # 3. Top level: the bird maximum, capped below the largest mean range possible
+  #    without repeats (the org_endem_richness widest-ranged species)
+  range_no_repeat_max <- mean(sort(base_ranges$n_cells, decreasing = TRUE)[seq_len(org_endem_richness)])
+  range_high <- min(org_endem_bird_max, org_endem_top_share * range_no_repeat_max)
+  message("Largest mean range without repeated species: ", round(range_no_repeat_max, 2),
+          " cells; top level ", round(range_high, 2), " cells (bird maximum ", org_endem_bird_max, ")")
+
+  # 4. Levels, evenly spaced on a log scale
+  org_endem_targets <- exp(seq(log(range_low), log(range_high), length.out = org_endem_n_levels))
+  org_endem_levels  <- paste0("range", round(org_endem_targets))
+  if (anyDuplicated(org_endem_levels)) stop("Level names repeat: ", paste(org_endem_levels, collapse = ", "))
+  message("Organism endemism levels: ", paste0(org_endem_levels, " (", round(org_endem_targets, 2), ")", collapse = ", "))
+
+  # 5. Draw the species of each level and rebuild the truths
+  org_endem_draws <- lapply(seq_along(org_endem_targets), function(i) {
+    solve_endemism_tilt(base_ranges, org_endem_richness, org_endem_targets[i], seed = org_endem_seed + i)
+  })
+  names(org_endem_draws) <- org_endem_levels
+  org_endem_comm <- lapply(org_endem_levels, function(level) {
+    rebuild_community(base_truth, as.data.frame(org_endem_draws[[level]]$sampled), level)
+  })
+  names(org_endem_comm) <- org_endem_levels
+
+  # 6. Summary rows, with the columns of the TRUTH 2 summary
+  org_endem_summary <- do.call(rbind, lapply(org_endem_levels, function(level) {
+    n_cells <- org_endem_draws[[level]]$sampled$n_cells
+    comm    <- org_endem_comm[[level]]
+    n_obs   <- nrow(comm)
+    n_sp    <- data.table::uniqueN(comm$species)
+    n_grid  <- data.table::uniqueN(comm$grid_id)
+    data.frame(scenario = level, mean_range_size = mean(n_cells), median_range_size = median(n_cells),
+               sd_range_size = sd(n_cells), skew_range_size = e1071::skewness(n_cells),
+               n_species = n_sp, n_grid_cells = n_grid, total_observations = n_obs,
+               mean_obs_per_species = n_obs / n_sp, obs_per_speciesInCell = 1,
+               mean_obs_per_cell = n_obs / n_grid, mean_rangeSize = n_sp / n_grid)
+  }))
+  print(org_endem_summary)
+  stopifnot(all(org_endem_summary$n_species == org_endem_richness),
+            isTRUE(all.equal(org_endem_summary$mean_range_size, org_endem_summary$mean_obs_per_species)))
+
+  # 7. Write the new endemism truth set: previous levels copied, new levels added
+  timestamp  <- format(Sys.time(), "%Y%m%d_%H%M%S")
+  prev_stamp <- prev_endem$stamp
+  prev_files <- list.files(org_endem_truth_dir, pattern = paste0("^[^.]+\\.Endemism\\.(sample|cellRichness)_",
+                                                                 prev_stamp, "\\.(RData|csv)$"))
+  prev_files <- c(prev_files, paste0("cellGeometry.Endemism_", prev_stamp, ".rds"),
+                  paste0("EndemismWeights_", prev_stamp, ".csv"))
+  prev_files <- prev_files[file.exists(file.path(org_endem_truth_dir, prev_files))]
+  for (f in prev_files) {
+    file.copy(file.path(org_endem_truth_dir, f),
+              file.path(org_endem_truth_dir, sub(prev_stamp, timestamp, f, fixed = TRUE)))
+  }
+  message("Copied ", length(prev_files), " files of endemism truth set ", prev_stamp, " to set ", timestamp)
+  for (level in org_endem_levels) {
+    save_truth_dataset(org_endem_comm[[level]],
+                       paste0(org_endem_truth_dir, level, ".Endemism.sample_", timestamp, ".RData"))
+    write_truth_cell_richness(org_endem_comm[[level]], level, "Endemism", timestamp, org_endem_truth_dir)
+  }
+  write.csv(rbind(prev_endem$table, org_endem_summary[, names(prev_endem$table)]),
+            paste0(org_endem_truth_dir, "endemismSamples.summary_", timestamp, ".csv"), row.names = FALSE)
+  # How each new level was drawn
+  write.csv(data.frame(scenario = org_endem_levels, target_mean_range = org_endem_targets,
+                       beta = sapply(org_endem_draws, `[[`, "beta"),
+                       mean_range = sapply(org_endem_draws, `[[`, "mean_range"),
+                       seed = sapply(org_endem_draws, `[[`, "seed"),
+                       n_species = org_endem_richness, range_low_source = names(current_ranges)[which.min(current_ranges)],
+                       range_no_repeat_max = range_no_repeat_max, bird_max = org_endem_bird_max,
+                       previous_set = prev_stamp),
+            paste0(org_endem_truth_dir, "orgEndemismDraws_", timestamp, ".csv"), row.names = FALSE)
+  message("Endemism truth set ", timestamp, ": ", length(prev_endem$table$scenario), " previous + ",
+          length(org_endem_levels), " new levels")
+}

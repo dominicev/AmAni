@@ -62,7 +62,8 @@ if (length(files_full) == 0) {
 # site-evenness set and the blocked few-cell set (script 2, section 10), all
 # sampled from the baseline truth, plus the samples of the alternative truth
 # organisms (3-SimBioSampleScenarios.R): variEndemSampling (6 endemism truths)
-# and variRichSampling (5 richness truths). Their scenario names start with
+# and variRichSampling (5 richness truths), and the organism-like designs drawn
+# from the richness and endemism truths (section 3). Their scenario names start with
 # "Endemism." / "Richness."; everything that needs the truth (true richness,
 # per-cell true completeness, redraws) resolves it per sample from that name,
 # see truth_scenario_parts().
@@ -354,8 +355,11 @@ sim_redraw_cache          <- new.env()    # truth + GBIF data, loaded once on th
 # than the original sample did.
 sim_truth_abundance_seed_redraw <- 7261L
 sim_truth_seed_offset_redraw    <- c(Endemism = 10L, Richness = 20L)
+# (Endemism levels 7-10: the organism endemism truths of 1-SimTruthScenarios.R
+# TRUTH 4, sampled by 3-SimBioSampleScenarios.R section 3, as org_truth_level_order.)
 sim_truth_levels_redraw         <- list(
-  Endemism = c("veryLow", "low", "medium", "high", "sample", "true"),
+  Endemism = c("veryLow", "low", "medium", "high", "sample", "true",
+               "range6", "range10", "range17", "range30"),
   Richness = c("veryLow", "low", "medium", "high", "highest")
 )
 

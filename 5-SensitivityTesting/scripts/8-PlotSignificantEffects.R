@@ -34,11 +34,14 @@
 #   organism_like  roach-, beetle- and butterfly-like samples only (10 designs
 #                  x 4 replicates per truth), on the same panels. Since
 #                  2026-12-23 the designs are also drawn from the richness
-#                  truths (3-SimBioSampleScenarios.R section 3), so one slot
-#                  shows true richness (a note instead while all samples come
-#                  from one truth); the organism-like box plot takes another.
-#                  Endemism is not varied on its own: the richness truths are
-#                  somewhat more endemic than the baseline truth.
+#                  truths and the organism endemism truths
+#                  (3-SimBioSampleScenarios.R section 3), so two panels show
+#                  true richness and true endemism (mean range size of the
+#                  truth; one note instead while all samples come from one
+#                  truth) and the legend moves below the completeness panels.
+#                  Richness and endemism are not fully separated: the
+#                  richness truths are more endemic than the baseline truth,
+#                  the endemism truths have half its richness.
 #                  All their characteristics are measured on these samples and
 #                  vary TOGETHER across the designs, so their panels describe
 #                  the samples rather than test one factor.
@@ -272,6 +275,52 @@ read_endemism_truths <- function(truth_dir, verbose = TRUE) {
 }
 endem_truth <- read_endemism_truths(truth_dir)
 
+#' Truth and true mean range size of each organism-like sample
+#'
+#' The scenario column is "<truth>-<set>": "Endemism.<level>-roachLike" (an
+#' endemism truth: mean range from the endemism summary), "Richness.<level>-..."
+#' (a richness truth: mean_obs_per_species of the newest richness summary, the
+#' mean range size since the truths hold one row per species x cell) or
+#' "blatt-roachLike" etc. (the baseline truth: counted from the truth itself).
+#'
+#' @param scenario Character vector, the scenario column.
+#' @param endem_truth Output of read_endemism_truths().
+#' @param truth_dir Folder of the truth datasets and their summaries.
+#' @param baseline_file Baseline truth (.RData holding `animal_grid`).
+#' @param verbose Logical. Default TRUE.
+#' @return data.table: truth_label ("baseline", "Endemism.range6", ...),
+#'   truth_mean_range (cells), one row per element of scenario.
+org_truth_info <- function(scenario, endem_truth, truth_dir,
+                           baseline_file = "./5-SensitivityTesting/data/simFromPlant/animal_grid_data.RData",
+                           verbose = TRUE) {
+  truth_part   <- sub("-[^-]+$", "", scenario)
+  dataset_type <- fifelse(grepl("^Endemism\\.", truth_part), "Endemism",
+                          fifelse(grepl("^Richness\\.", truth_part), "Richness", "baseline"))
+  level_key <- tolower(gsub("[^A-Za-z0-9]", "", sub("^[^.]+\\.", "", truth_part)))
+  mean_range <- rep(NA_real_, length(scenario))
+  i_e <- dataset_type == "Endemism"
+  mean_range[i_e] <- endem_truth$mean_range_size[match(level_key[i_e], endem_truth$level_key)]
+  i_r <- dataset_type == "Richness"
+  if (any(i_r)) {
+    f <- sort(list.files(truth_dir, pattern = "^richnessSamples\\.summary_.*\\.csv$", full.names = TRUE))
+    rt <- fread(f[length(f)])
+    if (verbose) message("  richness truths: ", basename(f[length(f)]))
+    mean_range[i_r] <- rt$mean_obs_per_species[match(level_key[i_r], tolower(gsub("[^A-Za-z0-9]", "", rt$scenario)))]
+  }
+  i_b <- dataset_type == "baseline"
+  if (any(i_b)) {
+    base_env <- new.env()
+    load(baseline_file, envir = base_env)
+    base_cells <- unique(data.table(species = base_env$animal_grid$scientificName,
+                                    grid_id = base_env$animal_grid$grid_id))
+    mean_range[i_b] <- nrow(base_cells) / uniqueN(base_cells$species)
+    if (verbose) message("  baseline truth: mean range ", round(mean_range[which(i_b)[1]], 2), " cells")
+  }
+  if (anyNA(mean_range)) stop("No mean range size for truth(s): ",
+                              paste(unique(truth_part[is.na(mean_range)]), collapse = ", "))
+  data.table(truth_label = fifelse(i_b, "baseline", truth_part), truth_mean_range = mean_range)
+}
+
 # Truth organisms
 d_rich <- a[test == "variRichSampling"]
 d_rich[, x := log10(truth_species)]
@@ -460,10 +509,15 @@ o_cells <- copy(d_o)[, x := log10(n_cells_sampled)]
 o_share <- copy(d_o)[, x := prop_species]
 o_even  <- copy(d_o)[, x := as.numeric(sampling_evenness)]
 o_clust <- copy(d_o)[, x := spacing_ratio]
+d_o[, c("truth_label", "truth_mean_range") := org_truth_info(scenario, endem_truth, truth_dir)]
 o_rich  <- copy(d_o)[, x := log10(truth_species)]
+o_endem <- copy(d_o)[, x := log10(truth_mean_range)]
 o_truth <- sort(unique(d_o$truth_species))
-message("Organism-like samples: ", uniqueN(d_o$input_file), " samples from ", length(o_truth),
-        " truth(s) (", paste(format(o_truth, big.mark = ","), collapse = ", "), " species)")
+o_range <- sort(unique(round(d_o$truth_mean_range, 2)))
+o_n_truths <- uniqueN(d_o$truth_label)
+message("Organism-like samples: ", uniqueN(d_o$input_file), " samples from ", o_n_truths,
+        " truth(s); richness ", paste(format(o_truth, big.mark = ","), collapse = ", "),
+        " species; mean range ", paste(o_range, collapse = ", "), " cells")
 
 # ── Measured characteristics (every IV of the PART 1 model gets a panel) ───────
 # These are not set by a simulation design: they are measured on each sample.
@@ -529,16 +583,30 @@ specs_main <- list(
   clustering    = list(dd = d_clust, type = "num", title = "Spatial\nClustering", subtitle = "(S.Cell.Clustering)",
                        xlab = "Cell spacing / random (1 = random)", x_ref = 1))
 specs_main <- c(specs_main, meas_main)
-# True richness of the organism-like samples: a panel once they span several
-# truths (the slot keeps its name, true_rich_endem, in the layout below)
+# True richness and true endemism of the organism-like samples: one panel each
+# once they span several truths, one note while they all come from one truth
+# (the richness slot keeps its name, true_rich_endem, in the layout below)
+org_truth_varied <- o_n_truths > 1
 org_rich_spec <- if (length(o_truth) > 1) {
   list(dd = o_rich, type = "num", title = "True Species\nRichness", subtitle = "(Rich)",
        xlab = "True species richness (log scale)",
        x_breaks = 2:6, x_labels = c("100", "1K", "10K", "100K", "1M"))
+} else if (org_truth_varied) {
+  list(type = "note", title = "True Species\nRichness",
+       text = paste0("Not varied:\n", format(o_truth, big.mark = ","), " species\nin every truth"))
 } else {
   list(type = "note", title = "True Richness\n& Endemism",
        text = paste0("Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth (",
                      format(o_truth, big.mark = ","), " species)"))
+}
+org_endem_spec <- if (length(o_range) > 1) {
+  rng_br <- c(5, 10, 20, 30)
+  list(dd = o_endem, type = "num", title = "True Endemism\n(Mean Range Size)", subtitle = "(End)",
+       xlab = "True mean range size (cells, log scale)",
+       x_breaks = log10(rng_br), x_labels = as.character(rng_br))
+} else {
+  list(type = "note", title = "True Endemism\n(Mean Range Size)",
+       text = paste0("Not varied:\n", o_range, " cells\nin every truth"))
 }
 specs_org <- c(list(
   true_rich_endem = org_rich_spec,
@@ -555,6 +623,7 @@ specs_org <- c(list(
                        xlab = "Evenness of records (1 = even)"),
   clustering    = list(dd = o_clust, type = "num", title = "Spatial\nClustering",
                        xlab = "Cell spacing / random (1 = random)", x_ref = 1)), meas_org)
+if (org_truth_varied) specs_org$true_endem_org <- org_endem_spec
 
 # Each figure = sections of rows of 4 slots. A section has a left and a right
 # block (read row by row) with a header per block (head_left / head_right) or
@@ -570,7 +639,7 @@ note_main <- paste0("Designed characteristics use only the\n",
                     "measured ", clust_note)
 note_org <- paste0("Organism-like samples only (10 designs\n",
                    "x 4 replicates",
-                   if (length(o_truth) > 1) paste0(" on ", length(o_truth), " truths") else "",
+                   if (org_truth_varied) paste0(" on ", o_n_truths, " truths") else "",
                    "), baseline\nsettings, both fill_plants levels. Their\n",
                    "characteristics vary together across\n",
                    "the designs, so the panels are not\n",
@@ -584,11 +653,21 @@ sample_sets <- list(
          left = c("true_richness", "true_endemism", "sampled_range", "legend_note"),
          head_right = "Accuracy by sampling parameter", right = top_right),
     bottom_section)),
-  organism_like = list(specs = specs_org, file_tag = "organism_like_", note = note_org, sections = list(
-    list(head_left = "Organism-like samples: accuracy by organism",
-         left = c("organism_like", "sampled_range", "true_rich_endem", "legend_note"),
-         head_right = "Accuracy by sampling parameter", right = top_right),
-    bottom_section)))
+  organism_like = list(specs = specs_org, file_tag = "organism_like_", note = note_org, sections = if (org_truth_varied) {
+    # Several truths: true richness AND true endemism panels; the legend and
+    # note move to a second row below the completeness panels ("blank" = empty)
+    list(list(head_left = "Organism-like samples: accuracy by organism",
+              left = c("organism_like", "sampled_range", "true_rich_endem", "true_endem_org"),
+              head_right = "Accuracy by sampling parameter", right = top_right),
+         list(head = bottom_section$head,
+              left  = c(bottom_section$left, "legend_note", "blank"),
+              right = c(bottom_section$right, "blank", "blank")))
+  } else {
+    list(list(head_left = "Organism-like samples: accuracy by organism",
+              left = c("organism_like", "sampled_range", "true_rich_endem", "legend_note"),
+              head_right = "Accuracy by sampling parameter", right = top_right),
+         bottom_section)
+  }))
 
 
 # =============================================================================
@@ -787,6 +866,7 @@ plot_significant_effects <- function(dv_name, set_name, verbose = TRUE) {
   g$legend <- leg_gt$grobs[[leg_i]]
   g$note   <- textGrob(set$note, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05))
   g$legend_note <- arrangeGrob(g$legend, g$note, ncol = 1, heights = unit(c(1.2, 1), "null"))
+  g$blank       <- nullGrob()                                 # empty slot
 
   ylab <- textGrob(dv_spec$ylab, rot = 90, gp = gpar(fontsize = 15, lineheight = 0.95))
   sep  <- linesGrob(x = unit(c(0.5, 0.5), "npc"), y = unit(c(0.03, 0.97), "npc"),
