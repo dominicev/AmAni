@@ -9,9 +9,10 @@
 #   06_analyseBirdTestAccuracy.R  accuracy vs dataset characteristics -> output/accuracy/
 #   07_plotSamplingEffects.R   accuracy by organism and sampling (as step 5's
 #                              8-PlotSignificantEffects.R)
-#   08_plotParameterEffects.R  accuracy by run setting (as step 5's
-#                              9-PlotParameterEffects.R)
-#   09_plotExtraTests.R        bird-only tests
+#   08_plotParameterEffects.R  bird-only tests, then accuracy by run setting
+#                              (as step 5's 9-PlotParameterEffects.R)
+#   09_plotSpeciesRecovery.R   predicted total and 95% PI per run, by organism
+#                              (as step 5's total_expected_species_recovery)
 #
 # Each step skips work that is already done (finished runs), so this can be
 # re-run after an interruption. Settings live at the top of each script.
@@ -31,7 +32,7 @@ gt_scripts_dir <- local({
 
 for (s in c("01_runBirdGroups.R", "02_compareBirdGamma.R", "03_buildBirdTestInputs.R",
             "04_runBirdTests.R", "05_compareBirdTests.R", "06_analyseBirdTestAccuracy.R",
-            "07_plotSamplingEffects.R", "08_plotParameterEffects.R", "09_plotExtraTests.R")) {
+            "07_plotSamplingEffects.R", "08_plotParameterEffects.R", "09_plotSpeciesRecovery.R")) {
   message("\n######## ", s, " ########")
   # Each step finds utils/ from --file= or the RStudio editor, which both point
   # at this folder when 00_runAll.R is the script being run.

@@ -105,14 +105,35 @@ copies their panel and layout code), each as PNG, PDF and SVG in
 - `07_plotSamplingEffects.R` → `bird_sampling_effects_<dv>`: the panels of
   step 5's `8-PlotSignificantEffects.R` (accuracy by organism, by sampling
   parameter and by measured sample completeness).
-- `08_plotParameterEffects.R` → `bird_parameter_effects_<dv>`: the panels of
-  step 5's `9-PlotParameterEffects.R` (plant filling, fit parameters,
-  completeness floor, cells filtered, fitted range-size distribution).
-- `09_plotExtraTests.R` → `bird_extra_tests_<dv>`: the bird-only tests.
+- `08_plotParameterEffects.R` → `bird_parameter_effects_<dv>`: the bird-only
+  tests (completeness band, endemism blocks, clustering, spacing; no
+  simulation counterpart) above a black line, then the panels of step 5's
+  `9-PlotParameterEffects.R` (plant filling, fit parameters, completeness
+  floor, cells filtered, fitted range-size distribution).
+  Runs whose requested shape parameters were not fit (amplitude-only
+  fallback, plant shape used) are left out; each panel pairs the fill
+  levels of its own runs (within each fit variant in the fit panel), so the
+  panels, and the fit variants, differ in their inputs.
+
+- `09_plotSpeciesRecovery.R` → `bird_total_expected_species_recovery`
+  (SVG, PNG): as step 5's `total_expected_species_recovery` (from
+  `7-PredictiveModel.R`), the proportional error of the predicted total
+  (surrogate + extension) and its 95% PI per run against median Chao1 cell
+  completeness, one facet per fill_plants level, coloured by organism (true
+  richness and mean range size in the legend). "All birds" adds, as
+  triangles, the sum of the three organisms' runs with the same settings,
+  compared with the pooled truth. Runs whose truth is a range-size quarter
+  are left out.
 
 `<dv>` is the surrogate (as step 5) or surrogate + extension, as absolute or
-signed proportional error (estimate / truth − 1). 08 shows the surrogate only,
-since the fit variants have no extension.
+signed proportional error (estimate / truth − 1). In the extension versions of
+08 the fit-parameter panel is a note, since only the all-three variant has an
+extension.
+
+Unlike step 5, each panel has its own y range, linear from −1 to 1 and
+logarithmic above 1, as a few runs over-estimate several-fold. The colour
+gradient spans the whole figure, so a colour means the same error in every
+panel. Boxes, means and fits are computed on the untransformed error.
 
 The tests share inputs and cells, so they are not independent: treat p-values
 as descriptive.

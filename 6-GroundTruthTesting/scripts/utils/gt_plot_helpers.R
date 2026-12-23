@@ -8,6 +8,13 @@
 # band, grey points = underestimates, white = overestimates, circles = plant
 # ranges not filled, triangles = filled; panel label with the bivariate test.
 # Keep in step with the step 5 scripts when their style changes.
+#
+# One departure from step 5: the y axis is linear from -1 to 1 and logarithmic
+# above 1 (gt_ytrans), as a few bird runs over-estimate richness several-fold
+# and would otherwise flatten every other point. Only the drawing is on that
+# scale: box quartiles, means, medians and linear fits are computed on the
+# untransformed error and then drawn on the axis, and the panel statistics
+# are those of the untransformed error.
 
 suppressMessages({
   library(data.table)
@@ -34,16 +41,21 @@ grad_ramp <- c(colorRampPalette(grad_cols[1:2])(50), colorRampPalette(grad_cols[
 
 #' Accuracy gradient behind a panel
 #'
-#' Unsigned: green at the bottom of the axis (0) to red at the top.
+#' Unsigned: green at 0 to red at the top of the colour scale.
 #' Signed: colour follows |error|, green at 0 and red at the largest |limit|.
+#' Panels have their own y range (y_lim) but share the figure's colour scale
+#' (g_lim), so a colour means the same error in every panel of a figure.
 #'
-#' @param y_lim Numeric length-2 y limits of the panel.
+#' @param y_lim Numeric length-2 y limits of the panel (plotted units).
 #' @param signed Logical. Signed error axis.
+#' @param g_lim Numeric length-2 limits the colour scale spans (plotted
+#'   units); default y_lim.
 #' @param n Integer. Raster resolution.
 #' @return annotation_raster layer.
-bg_layer <- function(y_lim, signed, n = 400) {
+bg_layer <- function(y_lim, signed, g_lim = y_lim, n = 400) {
   ys  <- seq(y_lim[2], y_lim[1], length.out = n)              # raster row 1 = top
-  mag <- if (signed) abs(ys) / max(abs(y_lim)) else (ys - y_lim[1]) / diff(y_lim)
+  mag <- if (signed) abs(ys) / max(abs(g_lim)) else (ys - g_lim[1]) / diff(g_lim)
+  mag <- pmin(pmax(mag, 0), 1)
   col <- grad_ramp[pmin(length(grad_ramp), floor(mag * (length(grad_ramp) - 1)) + 1)]
   annotation_raster(matrix(adjustcolor(col, alpha.f = 0.5), ncol = 1),
                     xmin = -Inf, xmax = Inf, ymin = y_lim[1], ymax = y_lim[2], interpolate = TRUE)
@@ -87,6 +99,44 @@ grid_layers <- function(y_breaks, x_breaks = NULL, alpha_major = 0.6, alpha_mino
   out
 }
 
+#' Y-axis transform: linear up to 1, natural log above (1 + log(y))
+#'
+#' Continuous with a continuous slope at 1, so the linear and log parts join
+#' smoothly.
+#' @param y Numeric (proportional error).
+#' @return Numeric, the plotted position.
+gt_ytrans <- function(y) {
+  out <- y
+  i <- which(y > 1)
+  out[i] <- 1 + log(y[i])
+  out
+}
+
+#' Inverse of gt_ytrans
+#' @param t Numeric plotted position.
+#' @return Numeric proportional error.
+gt_yinv <- function(t) {
+  out <- t
+  i <- which(t > 1)
+  out[i] <- exp(t[i] - 1)
+  out
+}
+
+#' Y breaks (in plotted units) and their labels (in error units)
+#' @param t_lim Numeric length-2 limits in plotted units.
+#' @return list(breaks, labels).
+gt_y_breaks <- function(t_lim) {
+  if (t_lim[2] <= 1) {                       # all on the linear part: ordinary breaks
+    raw <- inner_breaks(t_lim)
+  } else {
+    raw <- c(-1, -0.5, 0, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)
+    in_lim <- function(r) r[gt_ytrans(r) >= t_lim[1] & gt_ytrans(r) <= t_lim[2]]
+    raw <- in_lim(raw)
+    if (length(raw) < 4) raw <- in_lim(sort(unique(c(raw, seq(-1, 1, by = 0.25), 1.5, 3))))
+  }
+  list(breaks = gt_ytrans(raw), labels = format(raw, trim = TRUE, drop0trailing = TRUE))
+}
+
 #' Breaks inside a range (the breaks ggplot would choose by default)
 #' @param lim Numeric length-2 limits.
 #' @return Numeric breaks within lim.
@@ -95,13 +145,13 @@ inner_breaks <- function(lim) {
   b[b >= lim[1] & b <= lim[2]]
 }
 
-#' Shared y limits of a figure (as the step 5 scripts)
-#' @param y_all Numeric. Every y value the figure shows.
+#' Shared y limits of a figure (as the step 5 scripts), in plotted units
+#' @param y_all Numeric. Every y value the figure shows (error units).
 #' @param signed Logical.
 #' @param top Numeric. Head room above the data (fraction).
-#' @return Numeric length 2.
+#' @return Numeric length 2, on the gt_ytrans scale.
 gt_y_limits <- function(y_all, signed, top = 0.18) {
-  y_all <- y_all[is.finite(y_all)]
+  y_all <- gt_ytrans(y_all[is.finite(y_all)])
   if (signed) {
     span <- diff(range(y_all))
     c(min(y_all) - 0.04 * span, max(y_all) + top * span)
@@ -135,7 +185,9 @@ gt_pair_samples <- function(dd, by_x = FALSE, verbose = TRUE) {
 #'   ("num", "cat" or "note"), title, subtitle, xlab, x_breaks, x_labels, x_ref,
 #'   text (note panels).
 #' @param key Panel name (for the stats table).
-#' @param ctx List: dv, y_col, sign_col, y_lim, signed.
+#' @param ctx List: dv, y_col, sign_col, signed, g_lim (the figure-wide colour
+#'   scale, gt_y_limits() of every value in the figure) and optional y_top
+#'   (head room of the panel's own y range, default 0.18).
 #' @return list(plot, stats); stats is NULL for a note panel or empty data.
 gt_make_panel <- function(spec, key, ctx) {
   note_panel <- function(text) {
@@ -149,10 +201,14 @@ gt_make_panel <- function(spec, key, ctx) {
   dd <- copy(spec$dd)[!is.na(x) & is.finite(get(ctx$y_col))]
   if (nrow(dd) < 3) return(note_panel("Too few runs\nwith a result"))
   dd[, y := as.numeric(get(ctx$y_col))]
+  dd[, y_plot := gt_ytrans(y)]
   dd[, direction := factor(fifelse(get(ctx$sign_col) < 0, "under", "over"), levels = c("under", "over"))]
   dd[, fp_run := as.character(fill_plants)]
-  y_br <- inner_breaks(ctx$y_lim)
-  base <- list(bg_layer(ctx$y_lim, ctx$signed))
+  # the panel's own y range (0, or -1 .. 0 for signed error, always in view)
+  y_lim <- gt_y_limits(c(dd$y, 0), ctx$signed, top = if (is.null(ctx$y_top)) 0.18 else ctx$y_top)
+  y_ax <- gt_y_breaks(y_lim)
+  y_br <- y_ax$breaks
+  base <- list(bg_layer(y_lim, ctx$signed, ctx$g_lim))
   fp_lab <- paste(sort(unique(dd$fp_run)), collapse = "+")
 
   if (spec$type == "num") {
@@ -166,15 +222,21 @@ gt_make_panel <- function(spec, key, ctx) {
     x_lim <- x_rng + c(-1, 1) * 0.05 * diff(x_rng)
     x_br  <- if (is.null(spec$x_breaks)) inner_breaks(x_lim) else spec$x_breaks[spec$x_breaks >= x_lim[1] & spec$x_breaks <= x_lim[2]]
     x_lb  <- if (is.null(spec$x_labels)) waiver() else spec$x_labels[spec$x_breaks >= x_lim[1] & spec$x_breaks <= x_lim[2]]
-    p <- ggplot(dd, aes(x, y)) + base + grid_layers(y_br, x_br)
+    # linear fit and 95% band on the error scale, drawn on the plotted scale
+    fit <- lm(y ~ x, data = dd)
+    nd  <- data.table(x = seq(min(dd$x), max(dd$x), length.out = 200))
+    pr  <- predict(fit, newdata = nd, interval = "confidence")
+    nd[, `:=`(fit = gt_ytrans(pr[, "fit"]), lwr = gt_ytrans(pr[, "lwr"]), upr = gt_ytrans(pr[, "upr"]))]
+    p <- ggplot(dd, aes(x, y_plot)) + base + grid_layers(y_br, x_br)
     if (ctx$signed) p <- p + geom_hline(yintercept = 0, linetype = "dashed", colour = "grey20", linewidth = 0.5)
     if (!is.null(spec$x_ref)) p <- p + geom_vline(xintercept = spec$x_ref, linetype = "dashed",
                                                   colour = "grey20", linewidth = 0.5)
     p <- p +
-      geom_smooth(method = "lm", formula = y ~ x, colour = "black", fill = "grey40", alpha = 0.35, linewidth = 0.7) +
+      geom_ribbon(data = nd, aes(x = x, ymin = lwr, ymax = upr), inherit.aes = FALSE, fill = "grey40", alpha = 0.35) +
+      geom_line(data = nd, aes(x = x, y = fit), inherit.aes = FALSE, colour = "black", linewidth = 0.7) +
       geom_point(aes(fill = direction, shape = fp_run), colour = "grey15", size = 1.8, alpha = 0.85) +
       scale_x_continuous(breaks = x_br, labels = x_lb) +
-      coord_cartesian(xlim = x_lim, ylim = ctx$y_lim, expand = FALSE)
+      coord_cartesian(xlim = x_lim, ylim = y_lim, expand = FALSE)
   } else {
     dd[, x := droplevels(as.factor(x))]
     an  <- anova(lm(y ~ x, data = dd))
@@ -183,19 +245,31 @@ gt_make_panel <- function(spec, key, ctx) {
                       eta2 = eta, F_value = an[["F value"]][1], p_value = an[["Pr(>F)"]][1],
                       slope = NA_real_, r2 = NA_real_)
     lab <- sprintf("eta2 = %.3f,  p = %s  |  n = %d", eta, format.pval(an[["Pr(>F)"]][1], digits = 2), nrow(dd))
-    p <- ggplot(dd, aes(x, y)) + base + grid_layers(y_br)
+    # box statistics on the error scale (as geom_boxplot: type-7 quartiles,
+    # whiskers to the furthest point within 1.5 IQR), drawn on the plotted scale
+    bx <- dd[, {
+      q <- quantile(y, c(0.25, 0.5, 0.75), names = FALSE)
+      iqr <- q[3] - q[1]
+      .(lower = q[1], middle = q[2], upper = q[3], mean = mean(y),
+        ymin = min(y[y >= q[1] - 1.5 * iqr]), ymax = max(y[y <= q[3] + 1.5 * iqr]))
+    }, by = x]
+    for (col in c("lower", "middle", "upper", "mean", "ymin", "ymax")) set(bx, j = col, value = gt_ytrans(bx[[col]]))
+    p <- ggplot(dd, aes(x, y_plot)) + base + grid_layers(y_br)
     if (ctx$signed) p <- p + geom_hline(yintercept = 0, linetype = "dashed", colour = "grey20", linewidth = 0.5)
     p <- p +
-      geom_boxplot(fill = "white", colour = "grey20", outlier.shape = NA, width = 0.6, fatten = 0) +
-      stat_summary(fun = median, geom = "crossbar", width = 0.6, linetype = "dashed", linewidth = 0.6, fatten = 1) +
-      stat_summary(fun = mean, geom = "crossbar", width = 0.3, linewidth = 1.1, fatten = 1) +
+      geom_boxplot(data = bx, aes(x = x, lower = lower, middle = middle, upper = upper, ymin = ymin, ymax = ymax),
+                   inherit.aes = FALSE, stat = "identity", fill = "white", colour = "grey20", width = 0.6, fatten = 0) +
+      geom_crossbar(data = bx, aes(x = x, y = middle, ymin = middle, ymax = middle), inherit.aes = FALSE,
+                    width = 0.6, linetype = "dashed", linewidth = 0.6, fatten = 1) +
+      geom_crossbar(data = bx, aes(x = x, y = mean, ymin = mean, ymax = mean), inherit.aes = FALSE,
+                    width = 0.3, linewidth = 1.1, fatten = 1) +
       geom_jitter(aes(fill = direction, shape = fp_run), colour = "grey15", width = 0.15, height = 0,
                   size = 1.6, alpha = 0.85) +
-      coord_cartesian(xlim = c(0.4, nlevels(dd$x) + 0.6), ylim = ctx$y_lim, expand = FALSE)
+      coord_cartesian(xlim = c(0.4, nlevels(dd$x) + 0.6), ylim = y_lim, expand = FALSE)
   }
   p <- p + annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
                     fill = adjustcolor("white", 0.6), label = lab) +
-    dir_fill + fp_shape + scale_y_continuous(breaks = y_br) +
+    dir_fill + fp_shape + scale_y_continuous(breaks = y_br, labels = y_ax$labels) +
     labs(title = spec$title, subtitle = panel_subtitle(spec), x = spec$xlab) + panel_theme
   list(plot = p, stats = st)
 }
@@ -223,15 +297,22 @@ gt_legend_grob <- function(text_size = 12) {
 #' @param stem File path without extension.
 #' @param w,h Size in inches.
 gt_save_figure <- function(fig, stem, w, h) {
+  skipped <- character(0)
   for (ext in c("png", "pdf", "svg")) {
     f <- paste0(stem, ".", ext)
-    switch(ext,
-           png = png(f, width = w, height = h, units = "in", res = 150),
-           pdf = cairo_pdf(f, width = w, height = h),
-           svg = svglite::svglite(f, width = w, height = h))
+    ok <- tryCatch({
+      switch(ext,
+             png = png(f, width = w, height = h, units = "in", res = 150),
+             pdf = cairo_pdf(f, width = w, height = h),
+             svg = svglite::svglite(f, width = w, height = h))
+      TRUE
+    }, error = function(e) FALSE, warning = function(w) FALSE)
+    if (!ok) { skipped <- c(skipped, ext); next }   # e.g. the file is open in a viewer
     grid.newpage(); grid.draw(fig); invisible(dev.off())
   }
-  message("  wrote ", stem, ".png / .pdf / .svg")
+  message("  wrote ", stem, " (", paste(setdiff(c("png", "pdf", "svg"), skipped), collapse = ", "), ")")
+  if (length(skipped)) warning("could not write ", stem, ".", paste(skipped, collapse = "/."),
+                               " (open in another program?); left unchanged", call. = FALSE)
 }
 
 #' Lay out sections of two 2 x 2 blocks (8-PlotSignificantEffects.R layout)

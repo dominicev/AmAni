@@ -132,7 +132,7 @@ plot_sampling_effects <- function(dv_name) {
   y_all <- unlist(lapply(keys, function(k) specs[[k]]$dd[[dv$col]]))
   if (!length(y_all[is.finite(y_all)])) { message("  no data, skipped"); return(NULL) }
   ctx <- list(dv = dv_name, y_col = dv$col, sign_col = dv$sign_col,
-              y_lim = gt_y_limits(y_all, dv$signed), signed = dv$signed)
+              g_lim = gt_y_limits(y_all, dv$signed), signed = dv$signed)   # colour scale; y range per panel
   panels <- lapply(setNames(keys, keys), function(k) gt_make_panel(specs[[k]], k, ctx))
   g <- lapply(panels, function(pn) ggplotGrob(pn$plot))
   g$legend_note <- arrangeGrob(gt_legend_grob(), textGrob(note, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05)),
