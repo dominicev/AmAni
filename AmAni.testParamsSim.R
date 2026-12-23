@@ -1803,8 +1803,8 @@ comparisonList[40]$fill_plants
 names(comparisonList[[39]])
 names(comparisonList[[40]])
 summary(comparisonList)
-names(comparisonList2)
-comparisonList2 <- comparisonList[sapply(comparisonList, function(x) {
+# names(comparisonList2)  # (commented out 2026-12-23: not yet defined here, stopped batch runs)
+comparisonList2 <-comparisonList[sapply(comparisonList, function(x) {
   # Keep any entry that has a best_estimate, even if sample_scenario is missing
   # (replicates whose summary CSV timestamp didn't match are still valid model outputs)
   is.data.frame(x) && "best_estimate" %in% names(x)

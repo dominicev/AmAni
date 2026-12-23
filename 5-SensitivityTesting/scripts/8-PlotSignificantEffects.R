@@ -32,9 +32,13 @@
 # Two sample sets, each drawn as its own figure (sample_sets in PART 2):
 #   main           every simulation test EXCEPT the organism-like samples.
 #   organism_like  roach-, beetle- and butterfly-like samples only (10 designs
-#                  x 4 replicates), on the same panels. True richness and
-#                  endemism are not varied (all from the baseline truth), so one
-#                  slot carries a note; the organism-like box plot takes another.
+#                  x 4 replicates per truth), on the same panels. Since
+#                  2026-12-23 the designs are also drawn from the richness
+#                  truths (3-SimBioSampleScenarios.R section 3), so one slot
+#                  shows true richness (a note instead while all samples come
+#                  from one truth); the organism-like box plot takes another.
+#                  Endemism is not varied on its own: the richness truths are
+#                  somewhat more endemic than the baseline truth.
 #                  All their characteristics are measured on these samples and
 #                  vary TOGETHER across the designs, so their panels describe
 #                  the samples rather than test one factor.
@@ -443,10 +447,12 @@ for (nm in c("d_rich", "d_endem", "d_org", "d_cells", "d_share", "d_clust", "d_e
 }
 
 # ── Organism-like samples: same parameters, their own figure ───────────────────
-# All 40 roach-, beetle- and butterfly-like samples (10 designs x 4 replicates)
-# come from the baseline truth, so true richness and endemism are not varied.
-# Cells, share of species, evenness and clustering vary TOGETHER across their
-# 10 designs, so these panels describe the samples rather than test one factor.
+# Roach-, beetle- and butterfly-like samples: 10 designs x 4 replicates on the
+# baseline truth and, since 2026-12-23, on the richness truths
+# (3-SimBioSampleScenarios.R section 3). True richness gets a panel when the
+# samples span more than one truth. Cells, share of species, evenness and
+# clustering vary TOGETHER across the 10 designs, so these panels describe the
+# samples rather than test one factor.
 d_o <- merge(a[organism_group %in% org_groups],
              spacing[, .(input_file, n_cells_sampled = n_cells, spacing_ratio)], by = "input_file")
 d_o <- pair_samples(d_o[, x := input_file])                  # x set per panel below
@@ -454,7 +460,10 @@ o_cells <- copy(d_o)[, x := log10(n_cells_sampled)]
 o_share <- copy(d_o)[, x := prop_species]
 o_even  <- copy(d_o)[, x := as.numeric(sampling_evenness)]
 o_clust <- copy(d_o)[, x := spacing_ratio]
-o_truth <- unique(d_o$truth_species)
+o_rich  <- copy(d_o)[, x := log10(truth_species)]
+o_truth <- sort(unique(d_o$truth_species))
+message("Organism-like samples: ", uniqueN(d_o$input_file), " samples from ", length(o_truth),
+        " truth(s) (", paste(format(o_truth, big.mark = ","), collapse = ", "), " species)")
 
 # ── Measured characteristics (every IV of the PART 1 model gets a panel) ───────
 # These are not set by a simulation design: they are measured on each sample.
@@ -520,10 +529,19 @@ specs_main <- list(
   clustering    = list(dd = d_clust, type = "num", title = "Spatial\nClustering", subtitle = "(S.Cell.Clustering)",
                        xlab = "Cell spacing / random (1 = random)", x_ref = 1))
 specs_main <- c(specs_main, meas_main)
+# True richness of the organism-like samples: a panel once they span several
+# truths (the slot keeps its name, true_rich_endem, in the layout below)
+org_rich_spec <- if (length(o_truth) > 1) {
+  list(dd = o_rich, type = "num", title = "True Species\nRichness", subtitle = "(Rich)",
+       xlab = "True species richness (log scale)",
+       x_breaks = 2:6, x_labels = c("100", "1K", "10K", "100K", "1M"))
+} else {
+  list(type = "note", title = "True Richness\n& Endemism",
+       text = paste0("Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth (",
+                     format(o_truth, big.mark = ","), " species)"))
+}
 specs_org <- c(list(
-  true_rich_endem = list(type = "note", title = "True Richness\n& Endemism",
-                         text = paste0("Not varied:\nevery organism-like sample\nwas drawn from the\nbaseline truth (",
-                                       format(o_truth, big.mark = ","), " species)")),
+  true_rich_endem = org_rich_spec,
   organism_like = list(dd = d_org, type = "cat", title = "Organism-like\nSamples",
                        subtitle = "(S.Cockroach, S.Beetle, S.Butterfly)",
                        xlab = "Sampling profile modelled on"),
@@ -551,10 +569,12 @@ note_main <- paste0("Designed characteristics use only the\n",
                     "are excluded (own figure). Clustering:\n",
                     "measured ", clust_note)
 note_org <- paste0("Organism-like samples only (10 designs\n",
-                   "x 4 replicates), baseline settings, both\n",
-                   "fill_plants levels. Their characteristics\n",
-                   "vary together across the designs, so\n",
-                   "the panels are not independent tests.")
+                   "x 4 replicates",
+                   if (length(o_truth) > 1) paste0(" on ", length(o_truth), " truths") else "",
+                   "), baseline\nsettings, both fill_plants levels. Their\n",
+                   "characteristics vary together across\n",
+                   "the designs, so the panels are not\n",
+                   "independent tests.")
 bottom_section <- list(head = "Accuracy by sample completeness (measured)",
                        left = c("records_per_cell", "chao2"), right = c("chao1_mean", "chao1_sd"))
 top_right <- c("n_cells", "share_species", "evenness", "clustering")

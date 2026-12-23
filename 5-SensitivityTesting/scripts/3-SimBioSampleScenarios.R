@@ -46,7 +46,18 @@
   # Detection mode for every sample_Sites() call below ("rel_abund" = abundance-
   # based detection with n_records; NULL = original species-level sampling).
   sim_abundance_col <- "rel_abund"
-  
+
+  # Sections this run draws. Sections 1-2 (variEndemSampling, variRichSampling)
+  # were drawn on 2026-12-18 from the current truth sets: drawing them again
+  # writes duplicates (same seeds, new timestamps) that AmAni.testParamsSim.R
+  # would run as extra samples. Section 3 skips samples that already exist,
+  # so it can be sourced again after an interruption.
+  sim_bio_sections <- 3L
+  # Section 3 (organism-like designs on the richness truths): truth levels and
+  # replicates. Levels: "low" = 1K, "medium" = 10K, "high" = 100K species;
+  # add "highest" for 1M (several GB in memory and much larger samples).
+  sim_org_rich_levels     <- c("low", "medium", "high")
+  sim_org_rich_replicates <- 1:4
 }
 
 
@@ -111,8 +122,9 @@ files_short <- truth_files$file_short
 # AFTER the last run of 1-SimTruthScenarios.R and before sampling.
 truth_set_stamps <- tapply(truth_files$stamp, truth_files$dataset_type, max)
 
-# 2. Loop through each file
-for (i in seq_along(files_full)) {
+# 2. Loop through each file. Only sections 1-2 use these globals; section 3
+#    loads its truths one at a time (the 1M-species truth takes several GB).
+for (i in seq_along(files_full)[any(c(1L, 2L) %in% sim_bio_sections)]) {
   
   # Extract the first two terms (splitting by the period '.')
   # This grabs index 1 and 2, then pastes them back together with a dot
@@ -171,6 +183,7 @@ add_abundance_to_truths <- function(scenario_dataSets, seed_offset) {
 #2. Assessing sampling of endemism data############################
 
 ##Sampling scenarios 1: Organisms varying in their endemism level#######
+if (1L %in% sim_bio_sections) {
 start_seed_section(1, base = sim_seed_base)
 
 scenario_levels <- c("Endemism.veryLow", "Endemism.low", "Endemism.medium", "Endemism.high", "Endemism.sample", "Endemism.true")
@@ -208,8 +221,10 @@ results <- output_sample_results(
   output_folder    = output_folder,
   output_prefix    = "variEndemSampling"
 )
+}  # end section 1
 
 #3. Assessing sampling of richness data############################
+if (2L %in% sim_bio_sections) {
 start_seed_section(2, base = sim_seed_base)
 
 scenario_levels <- c("Richness.veryLow", "Richness.low", "Richness.medium", "Richness.high", "Richness.highest")
@@ -247,5 +262,202 @@ results <- output_sample_results(
   output_folder    = output_folder,
   output_prefix    = "variRichSampling"
 )
+}  # end section 2
+
+
+#4. Organism-like designs on the richness truths############################
+# The roach-, beetle- and butterfly-like samples of 2-SimBaselSampleScenarios.R
+# (sections 7-9) all come from the baseline truth (43,156 species), so they
+# cannot show how accuracy changes with true richness, which the
+# variRichSampling test found to be a strong predictor of error. This section
+# draws the SAME 10 designs from the richness truths of section 2, 4
+# replicates each (as on the baseline truth). The baseline-truth samples are
+# kept: with the default levels they sit between 10K and 100K species.
+#
+# Names: scenario "Richness.<level>", so AmAni.testParamsSim.R and
+# 5-IDParamSens.2.R score every sample against its own truth (and redraw it
+# from that truth); sampling level = the organism code of script 2 (blatt /
+# coleo / butter); prefix = the script 2 set (roachLike ... butterflyLike4).
+# Example: Richness.low_blatt_roachLike2.sample_<stamp>.RData. The test name
+# (prefix) still contains "Like", so sim_test_pattern already picks them up,
+# and 5-IDParamSens.2.R assigns the organism group from it.
+#
+# Seeds: replicate r, truth level k (position in richness_truth_levels) and
+# design d get  7261 + 100000 * (r - 1) + 3000 + 100 * k + d,  inside this
+# script's section-3 block and independent of which levels are drawn, so
+# adding "highest" later does not change the other samples. A sample whose
+# seed is already in a summary CSV of its set is skipped.
+#
+# NOTE: the richness truths are more endemic than the baseline truth (mean
+# range 10-11 cells, median 2, against 17.5 and 4), so true richness is not
+# the only difference between these samples and the baseline-truth ones.
+if (3L %in% sim_bio_sections) {
+start_seed_section(3, base = sim_seed_base)
+
+# All richness truth levels in section-2 order: the position sets the latent
+# abundance seed (add_abundance_to_truths(seed_offset = 20L)), which the
+# redraws of AmAni.testParamsSim.R repeat (sim_truth_levels_redraw$Richness).
+richness_truth_levels <- c("veryLow", "low", "medium", "high", "highest")
+stopifnot(all(sim_org_rich_levels %in% richness_truth_levels))
+
+# The 10 organism-like designs, as in 2-SimBaselSampleScenarios.R sections 7-9
+# (checked against that script's summary CSVs below)
+org_rich_designs <- data.frame(
+  prefix            = c("roachLike", "roachLike2", "roachLike3",
+                        "beetleLike", "beetleLike2", "beetleLike3",
+                        "butterflyLike", "butterflyLike2", "butterflyLike3", "butterflyLike4"),
+  organism          = c(rep("blatt", 3), rep("coleo", 3), rep("butter", 4)),
+  prop_species      = c(0.7, 0.8, 0.6, 0.6, 0.4, 0.3, 0.8, 0.6, 0.5, 0.8),
+  n_sites           = c(20, 20, 20, 1400, 1000, 2000, 2000, 30, 300, 20),
+  clustering        = c("high", "high", "medium", "low", "low", "low", "low", "medium", "medium", "high"),
+  sampling_evenness = c("even", "low", "low", "veryLow", "veryLow", "veryLow",
+                        "veryLow", "low", "low", "even"),
+  stringsAsFactors  = FALSE
+)
+
+#' Summary rows of the sets of the organism-like designs
+#'
+#' Reads every <prefix>.summary_<stamp>.csv of the given sets.
+#'
+#' @param prefixes Character. Set names (roachLike, ...).
+#' @param output_folder Folder the samples are written to.
+#' @param verbose Logical. Default TRUE.
+#' @return data.frame: prefix, scenario, seed, prop_species, n_sites_requested,
+#'   clustering_label, sampling_evenness (one row per sample).
+read_org_set_summaries <- function(prefixes, output_folder, verbose = TRUE) {
+  # (no trailing slash: list.files() can return nothing for "folder/" on Windows)
+  summary_files <- list.files(sub("[/\\\\]+$", "", output_folder), full.names = TRUE,
+                              pattern = "^[A-Za-z0-9]+\\.summary_[0-9]{8}_[0-9]{6}\\.csv$")
+  summary_prefix <- sub("\\.summary_.*$", "", basename(summary_files))
+  summary_files  <- summary_files[summary_prefix %in% prefixes]
+  keep_cols <- c("scenario", "seed", "prop_species", "n_sites_requested",
+                 "clustering_label", "sampling_evenness")
+  rows <- lapply(summary_files, function(f) {
+    s <- utils::read.csv(f, stringsAsFactors = FALSE)
+    data.frame(prefix = sub("\\.summary_.*$", "", basename(f)), s[, keep_cols], stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  if (verbose) message("Organism-like summaries read: ", length(summary_files), " files, ",
+                       if (is.null(out)) 0 else nrow(out), " samples")
+  out
+}
+
+#' Check the design table against the baseline-truth samples of script 2
+#'
+#' @param designs data.frame org_rich_designs.
+#' @param org_summaries Output of read_org_set_summaries().
+#' @param verbose Logical. Default TRUE.
+#' @return TRUE, invisibly; stops on the first design that differs.
+check_org_designs <- function(designs, org_summaries, verbose = TRUE) {
+  for (d in seq_len(nrow(designs))) {
+    base_rows <- org_summaries[org_summaries$prefix == designs$prefix[d] &
+                                 org_summaries$scenario == designs$organism[d], , drop = FALSE]
+    if (nrow(base_rows) == 0) {
+      warning("No baseline-truth sample of ", designs$prefix[d], " to check the design against.", call. = FALSE)
+      next
+    }
+    same <- isTRUE(all.equal(unique(base_rows$prop_species), designs$prop_species[d])) &&
+      isTRUE(all.equal(unique(base_rows$n_sites_requested), designs$n_sites[d])) &&
+      identical(unique(as.character(base_rows$clustering_label)), designs$clustering[d]) &&
+      identical(unique(as.character(base_rows$sampling_evenness)), designs$sampling_evenness[d])
+    if (!same) stop("Design ", designs$prefix[d], " differs from its baseline-truth samples (script 2).")
+  }
+  if (verbose) message("All ", nrow(designs), " organism-like designs match script 2.")
+  invisible(TRUE)
+}
+
+#' Seed of one organism-like sample on a richness truth
+#'
+#' @param replicate Integer replicate number.
+#' @param level_idx Integer position of the truth level in richness_truth_levels.
+#' @param design_idx Integer row of org_rich_designs.
+#' @return Integer seed (see the section header).
+org_rich_seed <- function(replicate, level_idx, design_idx) {
+  as.integer(7261L + 100000L * (as.integer(replicate) - 1L) + 3000L +
+               100L * as.integer(level_idx) + as.integer(design_idx))
+}
+
+#' Wait until the clock reaches a new second
+#'
+#' output_sample_results() stamps its files to the second; two calls in the same
+#' second for one design would write the same file names.
+#'
+#' @param last_stamp Character. Stamp ("%Y%m%d_%H%M%S") of the previous call.
+#' @return NULL, invisibly.
+wait_for_new_stamp <- function(last_stamp) {
+  while (identical(format(Sys.time(), "%Y%m%d_%H%M%S"), last_stamp)) Sys.sleep(0.2)
+  invisible(NULL)
+}
+
+org_summaries <- read_org_set_summaries(org_rich_designs$prefix, output_folder)
+check_org_designs(org_rich_designs, org_summaries)
+
+n_planned <- length(sim_org_rich_levels) * length(sim_org_rich_replicates) * nrow(org_rich_designs)
+message("Organism-like designs on the richness truths: ", length(sim_org_rich_levels), " levels (",
+        paste(sim_org_rich_levels, collapse = ", "), ") x ", length(sim_org_rich_replicates),
+        " replicates x ", nrow(org_rich_designs), " designs = ", n_planned, " samples")
+
+n_drawn   <- 0L
+n_skipped <- 0L
+last_stamp <- ""
+# Truth level outer: each truth is loaded (and given its latent abundances) once
+for (level in sim_org_rich_levels) {
+  level_idx <- match(level, richness_truth_levels)
+  scenario  <- paste0("Richness.", level)
+  planned   <- expand.grid(design_idx = seq_len(nrow(org_rich_designs)),
+                           replicate  = sim_org_rich_replicates)
+  planned$seed <- org_rich_seed(planned$replicate, level_idx, planned$design_idx)
+  done_keys <- if (is.null(org_summaries)) character(0) else
+    paste(org_summaries$prefix, org_summaries$scenario, org_summaries$seed)
+  planned$done <- paste(org_rich_designs$prefix[planned$design_idx], scenario, planned$seed) %in% done_keys
+  n_skipped <- n_skipped + sum(planned$done)
+  if (all(planned$done)) {
+    message(scenario, ": all ", nrow(planned), " samples already drawn - skipping this truth")
+    next
+  }
+
+  # Truth of this level, from the truth set section 2 used, with the latent
+  # abundances section 2 gave it (same seed)
+  truth_file <- truth_files$file[truth_files$dataset_type == "Richness" & truth_files$level == level]
+  if (length(truth_file) != 1) stop("Expected one ", scenario, " truth in ", data_folder, ", found ", length(truth_file))
+  truth <- load_truth_dataset(truth_file, verbose = TRUE)
+  truth <- assign_latent_abundance(truth, empirical_counts, abundance_col = sim_abundance_col,
+                                   seed = sim_abundance_seed + 20L + level_idx)
+
+  # Replicate before design: one design's files are written 9 calls apart
+  for (p in which(!planned$done)) {
+    design <- org_rich_designs[planned$design_idx[p], ]
+    message(sprintf("Drawing %s %s, replicate %d (seed %d)", scenario, design$prefix,
+                    planned$replicate[p], planned$seed[p]))
+    result <- sample_Sites(
+      true_animal_occ_data = truth,
+      prop_species         = design$prop_species,
+      prop_sites           = 1,
+      n_sites              = design$n_sites,
+      endemicity_sites     = NULL,
+      richness_sites       = NULL,
+      clustering           = design$clustering,
+      animal_occ_Samples   = sampleGBIF_animal_occ_data, seed = planned$seed[p],
+      abundance_col        = sim_abundance_col,
+      sampling_evenness    = design$sampling_evenness
+    )
+    wait_for_new_stamp(last_stamp)
+    results <- output_sample_results(
+      sampling_results = stats::setNames(list(result), scenario),
+      scenario_levels  = scenario,
+      sampling_levels  = design$organism,
+      true_occ_data    = truth,
+      output_folder    = output_folder,
+      output_prefix    = design$prefix,
+      plot             = FALSE
+    )
+    last_stamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+    n_drawn <- n_drawn + 1L
+  }
+  rm(truth, result, results)
+  invisible(gc(verbose = FALSE))
+}
+message("Section 3 (organism-like designs on the richness truths) finished: ", n_drawn, " samples drawn, ", n_skipped, " already present (of ", n_planned, ")")
+}  # end section 3
 
 

@@ -1398,16 +1398,20 @@ message("\n===== FILL / FILTER SUCCESS RATES =====")
 print(failure_summary)
 
 # --- 6b. Create organism group variable ---
-# Organism is encoded in the scenario prefix (e.g. "blatt-roachLike"):
-#   blatt -> roach, coleo -> beetle, butter -> butterfly.
+# Organism is encoded in the set name after the "-" (e.g. "blatt-roachLike2",
+# "Richness.low-roachLike2"): roachLike* -> roach, beetleLike* -> beetle,
+# butterflyLike* -> butterfly. Matched on the set name rather than the
+# blatt / coleo / butter prefix, because the organism-like designs drawn from
+# the richness truths (3-SimBioSampleScenarios.R section 3, 2026-12-23) start
+# with "Richness.<level>".
 # variedSiteEvenness runs (even/low/veryLow prefixes) are an experiment type,
 # not an organism, so they are kept as their own group.
 df_analysis[, organism_group := data.table::fcase(
   grepl("variedSiteEvenness", scenario), "variedSiteEvenness",
   grepl("fewCellBlocks", scenario),      "fewCellBlocks",
-  grepl("^blatt",  scenario),            "roach",
-  grepl("^coleo",  scenario),            "beetle",
-  grepl("^butter", scenario),            "butterfly",
+  grepl("-roachLike[0-9]*$",     scenario), "roach",
+  grepl("-beetleLike[0-9]*$",    scenario), "beetle",
+  grepl("-butterflyLike[0-9]*$", scenario), "butterfly",
   default = NA_character_
 )]
 message("Organism groups: ", paste(unique(df_analysis$organism_group), collapse = ", "))

@@ -96,7 +96,14 @@
                                 full.names = TRUE)
     summary_files <- summary_files[!grepl(ignore_pattern, basename(summary_files))]
     n_in_file <- vapply(summary_files, function(f) {
-      seeds <- tryCatch(utils::read.csv(f)$seed, error = function(e) NULL)
+      summary_info <- tryCatch(utils::read.csv(f, stringsAsFactors = FALSE), error = function(e) NULL)
+      if (is.null(summary_info)) return(0)
+      # Samples of the truth organisms (3-SimBioSampleScenarios.R, scenario
+      # "Endemism.<level>" / "Richness.<level>") share set names with this
+      # script since 2026-12-23 (organism-like designs on the richness truths)
+      # and their seeds fall in replicate 1's range: they are not this script's.
+      from_truth_organism <- grepl("^(Endemism|Richness)\\.", summary_info$scenario)
+      seeds <- summary_info$seed[!from_truth_organism]
       sum(seeds >= seed_lo & seeds <= seed_hi, na.rm = TRUE)
     }, numeric(1))
     n_drawn <- sum(n_in_file)
