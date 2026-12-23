@@ -14,7 +14,11 @@
 #             model's own prediction; the floored value is kept as well)
 # total     = surrogate + sampling extension (the model's final estimate)
 #   *_bias_prop       estimate / truth                (step 5's bias_prop)
+#   *_signed_prop_error  estimate / truth - 1         (step 5's signed_prop_error)
 #   *_abs_prop_error  |estimate / truth - 1|           (step 5's abs_prop_error)
+# Step 5 scores the UNFLOORED surrogate (AmAni.manager.R extract_gamma_file()),
+# as surr_* does here. Summaries and models use the baseline fit (all three
+# log-normal parameters); the fit-parameter variants are in the data table.
 #   *_log2_ratio      log2(estimate / truth); 0 = exact, +1 = 2x too high,
 #                     -1 = half. Symmetric for over- and underestimates, so
 #                     it is the measure used to rank tests.
@@ -44,9 +48,15 @@
 #   true_cell_comp_mean      mean of species observed / true species per cell
 #   singleton_prop           share of sampled species with a single record
 #   cell_cover_prop          sampled cells / cells the true species occupy
-#   clark_evans              mean nearest-neighbour distance between sampled
-#                            cells / that expected for random placement in the
-#                            Stage 1 grid (< 1 clustered, ~1 random, > 1 even)
+#   spacing_ratio            mean nearest-neighbour distance between sampled
+#                            cells / the mean of the same for random draws of as
+#                            many cells from the Stage 1 grid (step 5's measure,
+#                            8-PlotSignificantEffects.R; < 1 clustered, 1 random).
+#                            clark_evans (the analytic version) is kept in the
+#                            data table only.
+#   sample_mean_range_cells  mean number of sample cells per sampled species
+#                            (step 5's sample_mean_range_size)
+#   records_per_cell, chao1_comp_median  kept in the data table for the figures
 #   hull_prop                convex-hull area of the sampled cells / that of the
 #                            whole grid (spatial spread)
 # Model
@@ -102,8 +112,12 @@ source(file.path(animals, "scripts", "utils", "computeCellStats.R"))
 sf_use_s2(FALSE)
 
 design <- fread(file.path(out_dir, "bird_test_design.csv"))
-for (col in c("min_completeness", "band_cap", "block", "rank_from", "quarter", "clustering", "rep"))
+for (col in c("completeness_floor", "n_cells_filtered", "band_cap", "block", "rank_from", "quarter",
+              "clustering", "rep", "n_sites_design", "truth_mean_range_cells", "source_input"))
   if (!col %in% names(design)) design[, (col) := NA]
+if (!"fit_params" %in% names(design)) design[, fit_params := "amplitude, meanlog, sdlog"]
+if (!"set" %in% names(design)) design[, set := "main"]
+fit_all <- "amplitude, meanlog, sdlog"
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 1. MODEL OUTPUT: gamma report + sampling extension report of each test
@@ -111,15 +125,20 @@ for (col in c("min_completeness", "band_cap", "block", "rank_from", "quarter", "
 read_ext_report <- function(am_dir) {
   f <- list.files(am_dir, pattern = "^sampling_extension_report_.*\\.txt$", full.names = TRUE)
   g <- list.files(am_dir, pattern = "^gamma_richnessfromSPRICH.*\\.txt$", full.names = TRUE)
-  stage <- NA_character_
+  stage <- NA_character_; ml_status <- NA_character_
   if (length(g)) {
     x <- readLines(g[which.max(file.info(g)$mtime)], warn = FALSE)
     s <- grep("^Animal log-normal fit stage:", x, value = TRUE)
     if (length(s)) stage <- if (grepl("^Animal log-normal fit stage:\\s*amplitude only", s[1])) "amplitude only" else
       if (grepl("2-parameter", sub("\\[.*$", "", s[1]))) "2-par" else
       if (grepl("3-parameter", sub("\\[.*$", "", s[1]))) "3-par" else "other"
+    # Was the animal meanlog fitted, or the plant value used (step 5's
+    # delta_meanlog_status: "active" vs fallback "not estimable")?
+    m <- grep("^delta_meanlog:", x, value = TRUE)
+    if (length(m)) ml_status <- if (grepl("not estimable|fallback", m[1])) "plant value" else "fitted"
   }
-  out <- data.table(animal_fit_stage = stage, delta_meanlog = NA_real_, ratio_sdlog = NA_real_,
+  out <- data.table(animal_fit_stage = stage, meanlog_status = ml_status,
+                    delta_meanlog = NA_real_, ratio_sdlog = NA_real_,
                     ext_partial_gamma = NA_real_, ext_correction = NA_real_,
                     ext_pred_shortfall = NA_real_)
   if (!length(f)) return(out)
@@ -161,7 +180,7 @@ quarters <- fread(file.path(out_dir, "bird_species_range_quarters.csv"))
 community_of <- function(g) if (g == "pooled") rng else rng[group == g]
 truth_of <- function(g, q) {
   if (g != "pooled") return(rng[group == g])
-  if (is.na(q) || q == "all") rng else rng[species %in% quarters[quarter == q, species]]
+  if (is.na(q) || q == "all") rng[species %in% quarters$species] else rng[species %in% quarters[quarter == q, species]]
 }
 
 # GBIF dataset names -> current backbone names (the range data use the latter)
@@ -182,7 +201,8 @@ hull_area <- function(xy) {
   as.numeric(st_area(st_convex_hull(st_multipoint(as.matrix(xy)))))
 }
 grid_hull <- hull_area(grid_xy[, .(X, Y)])
-mean_nn <- function(xy) {                       # chunked, so large samples fit in memory
+#' Mean distance from each point to its nearest neighbour (chunked for memory)
+mean_nn <- function(xy) {
   xy <- as.matrix(xy); n <- nrow(xy)
   if (n < 2) return(NA_real_)
   nn <- numeric(n)
@@ -195,11 +215,34 @@ mean_nn <- function(xy) {                       # chunked, so large samples fit 
   mean(nn)
 }
 
+#' Random expectation of mean_nn() for n cells of the Stage 1 grid
+#'
+#' As 5-SensitivityTesting/scripts/8-PlotSignificantEffects.R
+#' (compute_sample_spacing()): mean nearest-neighbour distance of n_random_draws
+#' random draws of n cells from the whole grid (30 draws for n > 500). The
+#' spacing ratio of a sample is its own mean_nn() / this value (1 = random,
+#' < 1 = clustered).
+#'
+#' @param n_values Integer. Numbers of cells.
+#' @param n_random_draws Integer. Default 200.
+#' @param seed Integer. Default 4318 (as step 5).
+#' @return Named numeric (names = n).
+expected_nn <- function(n_values, n_random_draws = 200, seed = 4318) {
+  set.seed(seed)
+  xy_mat <- as.matrix(grid_xy[, .(X, Y)])
+  n_values <- sort(unique(n_values))
+  setNames(vapply(n_values, function(n) {
+    reps <- if (n > 500) 30 else n_random_draws
+    mean(replicate(reps, mean_nn(xy_mat[sample(nrow(xy_mat), n), , drop = FALSE])))
+  }, numeric(1)), n_values)
+}
+
 # ═════════════════════════════════════════════════════════════════════════════
 # 4. DATASET CHARACTERISTICS (one per input file)
 # ═════════════════════════════════════════════════════════════════════════════
-inputs <- unique(design[, .(input_id, data_file, group, quarter)])
+inputs <- unique(design[, .(input_id, data_file, group, quarter, n_cells)])
 message("Characterising ", nrow(inputs), " input datasets ...")
+exp_nn <- expected_nn(inputs$n_cells[inputs$n_cells >= 2])
 chars <- rbindlist(lapply(seq_len(nrow(inputs)), function(k) {
   inp <- inputs[k]
   d <- fread(file.path(animals, inp$data_file), select = c("species", "grid_id"))
@@ -246,6 +289,11 @@ chars <- rbindlist(lapply(seq_len(nrow(inputs)), function(k) {
     singleton_prop           = mean(rec_per_sp == 1),
     cell_cover_prop          = n / uniqueN(truth$grid_id),
     clark_evans              = mean_nn(xy) / (0.5 * sqrt(grid_area / n)),
+    # step 5 measures (8-PlotSignificantEffects.R)
+    spacing_ratio            = if (n >= 2) mean_nn(xy) / exp_nn[[as.character(n)]] else NA_real_,
+    sample_mean_range_cells  = mean(d[, uniqueN(grid_id), by = species]$V1),   # cells per species in the sample
+    records_per_cell         = nrow(d) / n,
+    chao1_comp_median        = median(comp, na.rm = TRUE),
     hull_prop                = hull_area(xy) / grid_hull
   )
 }))
@@ -257,17 +305,21 @@ res <- merge(res, chars, by = "input_id", sort = FALSE)
 res[, `:=`(log_truth_species = log(truth_species), log_n_cells = log(n_cells),
            prop_species_total = n_species / truth_species,
            fill_plants = as.character(fill_plants))]
-res[, level := fcase(family == "baseline",     "none",
-                     family == "completeness", sprintf("comp >= %.2f", min_completeness),
-                     family == "band",         sprintf("0.15-%.2f", band_cap),
-                     family == "endemism",     sprintf("block %d", block),   # ranks differ by group: see rank_from
-                     family == "species",      as.character(quarter),
-                     family == "clustering",   as.character(clustering))]
+res[, level := fcase(family == "richness",        "full data",
+                     family == "truth_endemism",  as.character(quarter),
+                     family == "cells",           sprintf("%02d cells", n_sites_design),
+                     family == "completeness",    sprintf("comp >= %.1f", completeness_floor),
+                     family == "band",            sprintf("0.15-%.2f", band_cap),
+                     family == "endemism_blocks", sprintf("block %d", block),   # ranks differ by group: see rank_from
+                     family == "clustering",      as.character(clustering))]
+res[fit_params != fit_all, level := paste0(level, " | fit ", fit_params)]
 
 l2 <- function(est) log2(est / res$truth_species)
 res[, `:=`(
   surr_bias_prop       = surrogate_estimate / truth_species,
+  surr_signed_prop_error = surrogate_estimate / truth_species - 1,    # step 5's figures (unfloored, as its best_estimate)
   surr_abs_prop_error  = abs(surrogate_estimate / truth_species - 1),
+  total_signed_prop_error = total_estimate / truth_species - 1,
   surr_log2_ratio      = l2(surrogate_estimate),
   surrfl_log2_ratio    = l2(surrogate_reported),          # after the observed-richness floor
   total_bias_prop      = total_estimate / truth_species,
@@ -285,7 +337,7 @@ iv_groups <- list(
                  "sample_cell_endemism_log", "true_cell_richness"),
   sampling   = c("log_n_cells", "prop_species_total", "chao2_completeness", "chao1_comp_mean",
                  "true_cell_comp_mean", "log_records_per_cell", "chao1_comp_sd",
-                 "singleton_prop", "cell_cover_prop", "clark_evans", "hull_prop"),
+                 "singleton_prop", "cell_cover_prop", "spacing_ratio", "hull_prop"),
   model      = c("fill_plants", "animal_fit_stage", "delta_meanlog", "ratio_sdlog"))
 iv_all <- unlist(iv_groups, use.names = FALSE)
 iv_type <- setNames(rep(names(iv_groups), lengths(iv_groups)), iv_all)
@@ -295,7 +347,11 @@ dv_main <- c(surrogate_log2_ratio = "surr_log2_ratio", surrogate_abs_log2_error 
              total_pi_log2_width = "total_pi_log2_width")
 
 fwrite(res, file.path(acc_dir, "bird_accuracy_data.csv"))
-ok <- res[!is.na(report)]
+# Summaries and models use the baseline fit (all three parameters): the
+# fit-parameter variants have no extension and are compared in
+# 08_plotParameterEffects.R
+ok_all <- res[!is.na(report)]
+ok <- ok_all[fit_params == fit_all]
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 6. ACCURACY BY TEST FAMILY, LEVEL AND FILLING; BEST AND WORST
@@ -402,8 +458,7 @@ fwrite(uni, file.path(acc_dir, "bird_univariate_effects.csv"))
 # ═════════════════════════════════════════════════════════════════════════════
 # 8. PLANT FILLING: paired comparison (same input, filling on vs off)
 # ═════════════════════════════════════════════════════════════════════════════
-pair <- dcast(ok[family %in% c("baseline", "completeness", "band")],
-              input_id + family + level + group ~ fill_plants,
+pair <- dcast(ok, input_id + family + level + group ~ fill_plants,
               value.var = c("surr_abs_log2_error", "total_abs_log2_error", "total_pi_log2_width"))
 setnames(pair, gsub("_TRUE$", "_fillT", gsub("_FALSE$", "_fillF", names(pair))))
 paired_test <- function(a, b) {
@@ -446,8 +501,8 @@ sink()
 # ═════════════════════════════════════════════════════════════════════════════
 message("Figures ...")
 th <- theme_bw() + theme(legend.position = "bottom")
-fam_cols <- c(baseline = "black", completeness = "#1b9e77", band = "#d95f02", endemism = "#7570b3",
-              species = "#e7298a", clustering = "#66a61e")
+fam_cols <- c(richness = "black", truth_endemism = "#e7298a", cells = "#1f78b4", completeness = "#1b9e77",
+              band = "#d95f02", endemism_blocks = "#7570b3", clustering = "#66a61e")
 pages <- list()
 
 # 10a. Calibration: estimate vs truth

@@ -1377,16 +1377,17 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   # (2) Cap the upper bound at max(multiple x best_estimate,
   #     total_expected_species) (a liberal ceiling given behavior seen in other
   #     simulations). Divergent / NA upper bounds are treated as infinite and
-  #     pulled down to the cap. Multiples: TRUE = 5x; FALSE = 6x (chosen from
+  #     pulled down to the cap. Multiples: 6x for both (TRUE was 5x until
+  #     2026-12-22; the FALSE multiple was chosen from
   #     an earlier simulation set as the smallest multiple keeping > 80% of
   #     runs' true richness inside the PI). The cap never falls below the
   #     predicted total itself: with a plain multiple cap, runs whose total
   #     exceeded it got an upper bound below their own estimate (11% of FALSE
   #     runs, 19% of TRUE runs in the 2026-12-18 results). On those results the
   #     max() rule raises baseline-truth PI coverage from 79.3% to 84.0%
-  #     (FALSE) and 56.1% to 63.9% (TRUE). Same rule as
+  #     (FALSE) and 56.1% to 63.9% (TRUE, then at 5x). Same rule as
   #     extend_richness_from_sampling() in 2-ModellingAnimals (changed 2026-12-21).
-  upr_cap_mult <- c("FALSE" = 6, "TRUE" = 5)
+  upr_cap_mult <- c("FALSE" = 6, "TRUE" = 6)
   for (fp in fp_levels) {
     cap_idx <- res_pred$fill_plants == fp
     upr_fp <- res_pred$total_expected_upr[cap_idx]
@@ -1452,7 +1453,7 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
            color = "comp_spread",
            title = "Recovery of total expected species (signed-error model)",
            subtitle = paste0("Lines = 95% PI (lower \u2265 best_estimate; ",
-                             "upper capped at max(6\u00d7/5\u00d7 (FALSE/TRUE) best_estimate, total)); ",
+                             "upper capped at max(6\u00d7 best_estimate, total)); ",
                              "dashed = true richness (",
                              format(true_ref, big.mark = ","),
                              " species; runs with other truths excluded)")) +
@@ -1462,8 +1463,8 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   # --- Success stats per fill_plants facet -----------------------------------
   # (1) % of runs whose true richness falls inside the 95% PI,
   # (2) mean |best estimate - true| and (3) mean |PI lower bound - true|.
-  # Note total_expected_lwr is constrained >= best_estimate and the TRUE
-  # upper bound is capped at max(6x (FALSE) / 5x (TRUE) best_estimate, total), so
+  # Note total_expected_lwr is constrained >= best_estimate and the
+  # upper bound is capped at max(6x best_estimate, total), so
   # coverage reflects those constraints. Baseline-truth runs only (see above).
   sdat <- res_pred[is_base_truth &
                      is.finite(res_pred$total_expected_species) &

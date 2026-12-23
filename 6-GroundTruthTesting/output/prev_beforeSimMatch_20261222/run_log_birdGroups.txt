@@ -1,0 +1,15 @@
+2026-12-18 14:17:49  gt_finches_ranges: start (data/allBirds_fromRanges/birdRange_standin_points_finches_gbifNames.csv) 
+2026-12-18 14:18:13  gt_finches_ranges: done in 0.4 min 
+2026-12-18 14:18:13  01_runBirdGroups.R finished 
+2026-12-18 14:18:41  gt_antbirds_gbif: start (data/antbirds/0000507-250424135625364_cleaned_taxaFixed.csv) 
+2026-12-18 14:18:55  gt_antbirds_gbif: done in 0.2 min 
+2026-12-18 14:18:55  gt_antbirds_ranges: start (data/allBirds_fromRanges/birdRange_standin_points_antbirds_gbifNames.csv) 
+2026-12-18 14:19:25  gt_antbirds_ranges: done in 0.5 min 
+2026-12-18 14:19:25  gt_finches_gbif: start (data/finches/0011407-250402121839773_cleaned_taxaFixed.csv) 
+2026-12-18 14:19:29  gt_finches_gbif: done in 0.1 min 
+2026-12-18 14:19:29  gt_finches_ranges: gamma report exists, skipped 
+2026-12-18 14:19:29  gt_tyrannidae_gbif: start (data/tyrannidae/0063441-260226173443078_cleaned_taxaFixed.csv) 
+2026-12-18 14:19:59  gt_tyrannidae_gbif: done in 0.5 min 
+2026-12-18 14:19:59  gt_tyrannidae_ranges: start (data/allBirds_fromRanges/birdRange_standin_points_tyrannidae_gbifNames.csv) 
+2026-12-18 14:20:38  gt_tyrannidae_ranges: done in 0.7 min 
+2026-12-18 14:20:38  01_runBirdGroups.R finished 

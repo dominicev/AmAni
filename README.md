@@ -65,7 +65,7 @@ Not tested cell-by-cell, but the relationship does change noticeably with which 
 **Was the sampling-extension model evaluated on simulations independent of those used for fitting? How are final richness intervals calculated and constrained?**
 The sampling-extension model was fit on all simulations but tested only on the more realistic simulated datasets (poor sampling across multiple axes). Refitting on a wider range of input parameters is planned, though maybe not immediately. Final intervals start from 95% confidence intervals of the linear model, which were often unrealistically wide, so two constraints are applied:
 1. The lower bound can never be below the gamma richness predicted by the surrogate model (a bug in this constraint has been identified and will be fixed).
-2. When filling plant ranges, the upper bound can never exceed 5× the surrogate-predicted gamma richness (a conservative limit given the simulations).
+2. When filling plant ranges, the upper bound is capped at 6× the surrogate-predicted gamma richness, or at the best estimate itself if that is higher (a conservative limit given the simulations).
 
 **Does weighting simulated animal distributions by plant occurrence counts introduce botanical sampling-effort bias? Were alternative weights or freshwater predictors tested?**
 Yes, it does introduce that bias, and alternatives have not been tested. There is hesitation to add predictors specific to individual animal groups, and uncertain value in doing so: range shape and location only inform the extinction estimator, which treats deforestation as random in space. Range shape does affect how many species go extinct, but not by much.

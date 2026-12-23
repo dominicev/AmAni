@@ -11,7 +11,7 @@
 #
 # Output (6-GroundTruthTesting/output/):
 #   bird_test_results.csv   one row per test (design columns + estimates)
-#   bird_test_results.pdf   one page per test family; y = estimate / truth (log
+#   bird_test_results.pdf   one page per test family (and the fit variants); y = estimate / truth (log
 #                           scale, 1 = correct), grey = observed / truth
 #
 # Usage: from RStudio (source the file) or
@@ -33,7 +33,8 @@ local({
 gt_root <- gt_project_root()
 out_dir <- file.path(gt_root, "6-GroundTruthTesting", "output")
 design  <- fread(file.path(out_dir, "bird_test_design.csv"))
-for (col in c("min_completeness", "band_cap", "block", "rank_from", "quarter", "clustering", "rep"))
+for (col in c("completeness_floor", "band_cap", "block", "rank_from", "quarter", "clustering", "rep",
+              "n_sites_design", "source_input"))
   if (!col %in% names(design)) design[, (col) := NA]
 
 reports <- rbindlist(lapply(design$test_id, function(id)
@@ -46,66 +47,52 @@ res[, `:=`(surrogate_error = surrogate_ratio - 1, total_error = total_ratio - 1)
 fwrite(res, file.path(out_dir, "bird_test_results.csv"))
 message(res[!is.na(report), .N], " of ", nrow(res), " tests have a gamma report")
 
-# ── Figures ─────────────────────────────────────────────────────────────────────
+# ── Figures: one page per test family, baseline fit (all three parameters) ──────
 long <- rbind(
-  res[, .(test_id, family, group, fill_plants, what = "observed",  ratio = observed_ratio)],
-  res[, .(test_id, family, group, fill_plants, what = "surrogate", ratio = surrogate_ratio)],
-  res[, .(test_id, family, group, fill_plants, what = "surrogate + extension", ratio = total_ratio)]
+  res[, .(test_id, what = "observed",  ratio = observed_ratio)],
+  res[, .(test_id, what = "surrogate", ratio = surrogate_ratio)],
+  res[, .(test_id, what = "surrogate + extension", ratio = total_ratio)]
 )
-long <- merge(long, res[, .(test_id, min_completeness, band_cap, block, rank_from, quarter, clustering, rep)],
-              by = "test_id")
+long <- merge(long, res, by = "test_id")
 long[, what := factor(what, levels = c("observed", "surrogate", "surrogate + extension"))]
 long[, fill := ifelse(fill_plants, "plant filling on", "plant filling off")]
 long <- long[!is.na(ratio) & ratio > 0]
+base_fit <- long[fit_params == "amplitude, meanlog, sdlog"]
 
 base_theme <- theme_bw() + theme(legend.position = "bottom")
 ratio_y <- list(geom_hline(yintercept = 1, linetype = "dashed"),
                 scale_y_log10(), labs(y = "estimate / truth (log scale)"))
 cols <- c(observed = "grey55", surrogate = "#1b9e77", "surrogate + extension" = "#d95f02")
+pts  <- geom_point(position = position_jitterdodge(jitter.width = 0.1, dodge.width = 0.6), alpha = 0.7)
 pages <- list()
 
-if (nrow(long[family %in% c("baseline", "completeness")])) {
-  d <- long[family %in% c("baseline", "completeness")]
-  d[, x := fifelse(family == "baseline", 0, min_completeness)]
-  pages$completeness <- ggplot(d, aes(x, ratio, colour = what, linetype = fill)) +
-    ratio_y + geom_line() + geom_point() + facet_wrap(~ group) +
-    scale_colour_manual(values = cols) +
-    labs(x = "min. cell completeness (0 = no filter)", colour = NULL, linetype = NULL,
-         title = "Completeness filter (Track A; cells >= 20 records and >= 6 species, finches >= 5 and >= 3)") + base_theme
+# x of each family: what was varied
+x_of <- list(
+  richness       = list(x = quote(factor(group)), lab = "data set (truth = range-map species of the group)"),
+  truth_endemism = list(x = quote(factor(quarter, levels = c("Q1", "Q2", "Q3", "Q4"))),
+                        lab = "species set (pooled groups; Q1 = smallest Amazon ranges)"),
+  cells          = list(x = quote(factor(n_sites_design)), lab = "cells sampled (medium / high clustering)"),
+  completeness   = list(x = quote(factor(completeness_floor)), lab = "Chao1 completeness floor (cells kept >= floor)"),
+  band           = list(x = quote(factor(band_cap)), lab = "max. cell completeness kept (min. 0.15)"),
+  endemism_blocks = list(x = quote(factor(block)), lab = "30-cell block by weighted endemism (1 = most endemic)"),
+  clustering     = list(x = quote(factor(clustering, levels = c("random", "low", "medium", "high"))),
+                        lab = "spatial clustering of the 30 sampled cells"))
+for (fam in intersect(names(x_of), unique(base_fit$family))) {
+  d <- base_fit[family == fam]
+  d[, x := eval(x_of[[fam]]$x, d)]
+  pages[[fam]] <- ggplot(d, aes(x, ratio, colour = what, shape = fill)) + ratio_y + pts +
+    facet_wrap(~ group, scales = "free_x") + scale_colour_manual(values = cols) +
+    labs(x = x_of[[fam]]$lab, colour = NULL, shape = NULL,
+         title = paste0(fam, " (", unique(d$set), " set): estimate / truth")) + base_theme
 }
-if (nrow(long[family == "band"])) {
-  pages$band <- ggplot(long[family == "band"], aes(band_cap, ratio, colour = what, linetype = fill)) +
-    ratio_y + geom_line() + geom_point() + facet_wrap(~ group) +
-    scale_colour_manual(values = cols) +
-    labs(x = "max. cell completeness kept (min. fixed)", colour = NULL, linetype = NULL,
-         title = "Band filter: no well-sampled and no extremely under-sampled cells") + base_theme
+# Fit-parameter variants: surrogate only (the extension needs all three)
+if (nrow(long[what == "surrogate"])) {
+  d <- long[what == "surrogate" & family %in% c("richness", "truth_endemism", "cells")]
+  pages$fit_params <- ggplot(d, aes(fit_params, ratio, colour = family, shape = fill)) + ratio_y + pts +
+    labs(x = "log-normal parameters fitted", colour = NULL, shape = NULL,
+         title = "Fit-parameter variants: surrogate estimate / truth") + base_theme +
+    theme(axis.text.x = element_text(angle = 20, hjust = 1))
 }
-if (nrow(long[family == "endemism"])) {
-  pages$endemism <- ggplot(long[family == "endemism"], aes(rank_from, ratio, colour = what)) +
-    ratio_y + geom_line() + geom_point() + facet_wrap(~ group, scales = "free_x") +
-    scale_colour_manual(values = cols) +
-    labs(x = "first endemism rank of the 30-cell block (1 = most endemic)", colour = NULL,
-         title = "30-cell blocks by weighted endemism (range data), top to median") + base_theme
-}
-if (nrow(long[family == "species"])) {
-  pages$species <- ggplot(long[family == "species"],
-                          aes(factor(quarter, levels = c("Q1", "Q2", "Q3", "Q4", "all")), ratio, colour = what)) +
-    ratio_y + geom_point(size = 3, position = position_dodge(width = 0.4)) +
-    scale_colour_manual(values = cols) +
-    labs(x = "species set (Q1 = smallest Amazon ranges)", colour = NULL,
-         title = "Species sampled by range size (three groups pooled)") + base_theme
-}
-if (nrow(long[family == "clustering"])) {
-  d <- long[family == "clustering"]
-  d[, clustering := factor(clustering, levels = c("random", "low", "medium", "high"))]
-  pages$clustering <- ggplot(d, aes(clustering, ratio, colour = what)) +
-    ratio_y + geom_point(position = position_jitterdodge(jitter.width = 0.1, dodge.width = 0.6), alpha = 0.7) +
-    stat_summary(fun = median, geom = "crossbar", width = 0.4, position = position_dodge(width = 0.6)) +
-    facet_wrap(~ group) + scale_colour_manual(values = cols) +
-    labs(x = "spatial clustering of the 30 sampled cells", colour = NULL,
-         title = "30 cells sampled with step-5 clustering (bar = median of replicates)") + base_theme
-}
-
 if (length(pages)) {
   pdf(file.path(out_dir, "bird_test_results.pdf"), width = 10, height = 5)
   for (p in pages) print(p)

@@ -21,7 +21,7 @@ already modelled from GBIF data, the number of species in the range-map subset
 | antbirds | Thamnophilidae | 172 |
 | finches | Fringillidae | 25 |
 | tyrannidae | Tyrannidae + *Myiobius*, *Onychorhynchus*, *Terenotriccus* | 310 |
-| pooled (species tests) | all three | 507 |
+| pooled | all three | 507 |
 
 ## Test 1: range maps vs GBIF, no filtering
 
@@ -38,21 +38,32 @@ already modelled from GBIF data, the number of species in the range-map subset
   `output/bird_test_design.csv`. All selection happens here, so the model's own
   filters are off in every run.
 - `04_runBirdTests.R` runs every row of the design table into
-  `output/tests/<test_id>/`. The sampling extension is on, so the report gives
-  the surrogate estimate and the extended one.
+  `output/tests/<test_id>/`. With all three fit parameters the sampling
+  extension is on, so the report gives the surrogate estimate and the extended
+  one; the other fit variants give the surrogate only. Set `gt_workers` (or
+  `--workers=N`) to run tests in parallel worker processes.
 - `05_compareBirdTests.R` writes `output/bird_test_results.csv` and `.pdf`,
   one page per family. Each estimate is shown divided by the truth.
 
-| family | what is varied | plant filling |
-|---|---|---|
-| baseline | no filtering | on, off |
-| completeness | keep cells with Chao1 completeness ≥ 0.85 … 0.35. Same rule as Track A (`extraStrict`), plus ≥ 20 records and ≥ 6 species per cell (finches: ≥ 5 and ≥ 3) | on, off |
-| band | "insect-like": keep cells with 0.15 ≤ completeness < 0.85 … 0.35, plus the same cell minimums | on, off |
-| endemism | 30-cell blocks ranked by weighted endemism (from the range data); 6 blocks from the top to the median | on |
-| species | three groups pooled; species ranked by Amazon range size from the range data, split into quarters (plus all species) | on |
-| clustering | 30 cells sampled as in step 5 (`clusterWeights()`): random / low / medium / high, 5 replicates each | on |
+The design mirrors the step 5 simulations so the figures can be compared
+directly. Every input is run with plant ranges filled and not filled (balanced
+in every family). Animal range filling is not tested.
 
-The settings (thresholds, band floor, block size, replicates, seeds) are at the
+| set | family | what is varied | step 5 counterpart |
+|---|---|---|---|
+| main | richness | each group's full GBIF data, and the three pooled (truth 25 to 507) | Rich |
+| main | truth_endemism | pooled species split into quarters by true range size | End |
+| main | cells | 5, 10, 20 or 40 cells drawn with `clusterWeights()`, medium or high clustering (checkerboard), 6 replicates per group | S.Cell.Number, S.Cell.Clustering (fewCellBlocks) |
+| main | completeness | Chao1 floor 0.3, 0.5, 0.7, 0.9 on the richness and truth_endemism inputs, plus ≥ 20 records and ≥ 6 species per cell (finches: ≥ 5 and ≥ 3) | completeness sweep |
+| main | fit variants | richness, truth_endemism and cells inputs refitted with amplitude only, amplitude + meanlog, amplitude + sdlog | fit_params |
+| extra | band | "insect-like": keep cells with 0.15 ≤ completeness < 0.85 … 0.35 | none |
+| extra | endemism_blocks | 30-cell blocks ranked by weighted endemism; 6 blocks from the top to the median | none |
+| extra | clustering | 30 cells, random / low / medium / high, 5 replicates | none |
+
+Share of species sampled and sampling evenness are not varied: the GBIF
+records are used as recorded.
+
+The settings (thresholds, floors, cell counts, replicates, seeds) are at the
 top of `03_buildBirdTestInputs.R`.
 
 ## Test 2 analysis: what makes a good estimate?
@@ -87,9 +98,21 @@ are treated as perfectly known. Results go to `output/accuracy/`.
   - regression trees showing which conditions give good or bad estimates
   - figures (PDF, plus PNGs in `output/accuracy/plots/`)
 
-`07_plotSignificantEffects.R` draws one figure of the significant effects
-(p < 0.05 in the multivariable model) in the style of the step 5 combined
-figure: `output/accuracy/bird_significant_effects.png`, `.pdf` and `.svg`.
+Three figures in the style of the step 5 figures (`utils/gt_plot_helpers.R`
+copies their panel and layout code), each as PNG, PDF and SVG in
+`output/accuracy/`, with a stats CSV:
+
+- `07_plotSamplingEffects.R` → `bird_sampling_effects_<dv>`: the panels of
+  step 5's `8-PlotSignificantEffects.R` (accuracy by organism, by sampling
+  parameter and by measured sample completeness).
+- `08_plotParameterEffects.R` → `bird_parameter_effects_<dv>`: the panels of
+  step 5's `9-PlotParameterEffects.R` (plant filling, fit parameters,
+  completeness floor, cells filtered, fitted range-size distribution).
+- `09_plotExtraTests.R` → `bird_extra_tests_<dv>`: the bird-only tests.
+
+`<dv>` is the surrogate (as step 5) or surrogate + extension, as absolute or
+signed proportional error (estimate / truth − 1). 08 shows the surrogate only,
+since the fit variants have no extension.
 
 The tests share inputs and cells, so they are not independent: treat p-values
 as descriptive.

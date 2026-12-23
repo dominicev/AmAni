@@ -1,0 +1,90 @@
+2026-12-22 20:08:36  04_runBirdTests.R: 44 of 896 tests (worker 18 of 20) 
+2026-12-22 20:08:36  [1/44] gt_antbirds_cells05_r1_fillT: start (5 cells, 44 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:08:44  [1/44] gt_antbirds_cells05_r1_fillT: done in 0.1 min 
+2026-12-22 20:08:44  [2/44] gt_antbirds_cells05_r3_fitAM_fillT: start (5 cells, 70 species, fit amplitude, meanlog) 
+2026-12-22 20:08:45  [2/44] gt_antbirds_cells05_r3_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:08:45  [3/44] gt_antbirds_cells05_r6_fillT: start (5 cells, 65 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:08:46  [3/44] gt_antbirds_cells05_r6_fillT: done in 0.0 min 
+2026-12-22 20:08:46  [4/44] gt_antbirds_cells10_r2_fitAM_fillT: start (10 cells, 89 species, fit amplitude, meanlog) 
+2026-12-22 20:08:47  [4/44] gt_antbirds_cells10_r2_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:08:47  [5/44] gt_antbirds_cells10_r5_fillT: start (10 cells, 42 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:08:48  [5/44] gt_antbirds_cells10_r5_fillT: done in 0.0 min 
+2026-12-22 20:08:48  [6/44] gt_antbirds_cells20_r1_fitAM_fillT: start (20 cells, 105 species, fit amplitude, meanlog) 
+2026-12-22 20:08:49  [6/44] gt_antbirds_cells20_r1_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:08:49  [7/44] gt_antbirds_cells20_r4_fillT: start (20 cells, 72 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:08:50  [7/44] gt_antbirds_cells20_r4_fillT: done in 0.0 min 
+2026-12-22 20:08:50  [8/44] gt_antbirds_cells20_r6_fitAM_fillT: start (20 cells, 47 species, fit amplitude, meanlog) 
+2026-12-22 20:08:51  [8/44] gt_antbirds_cells20_r6_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:08:51  [9/44] gt_antbirds_cells40_r3_fillT: start (40 cells, 108 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:08:53  [9/44] gt_antbirds_cells40_r3_fillT: done in 0.0 min 
+2026-12-22 20:08:53  [10/44] gt_antbirds_cells40_r5_fitAM_fillT: start (40 cells, 86 species, fit amplitude, meanlog) 
+2026-12-22 20:08:55  [10/44] gt_antbirds_cells40_r5_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:08:55  [11/44] gt_antbirds_band015to045_fillT: start (106 cells, 146 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:08:58  [11/44] gt_antbirds_band015to045_fillT: done in 0.0 min 
+2026-12-22 20:08:58  [12/44] gt_antbirds_clust_random_r3_fillT: start (30 cells, 88 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:08:59  [12/44] gt_antbirds_clust_random_r3_fillT: done in 0.0 min 
+2026-12-22 20:08:59  [13/44] gt_antbirds_clust_medium_r3_fillT: start (30 cells, 107 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:00  [13/44] gt_antbirds_clust_medium_r3_fillT: done in 0.0 min 
+2026-12-22 20:09:00  [14/44] gt_finches_baseline_fitAM_fillT: start (1504 cells, 26 species, fit amplitude, meanlog) 
+2026-12-22 20:09:04  [14/44] gt_finches_baseline_fitAM_fillT: done in 0.1 min 
+2026-12-22 20:09:04  [15/44] gt_finches_cells05_r2_fillT: start (5 cells, 9 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:05  [15/44] gt_finches_cells05_r2_fillT: done in 0.0 min 
+2026-12-22 20:09:05  [16/44] gt_finches_cells05_r4_fitAM_fillT: start (5 cells, 10 species, fit amplitude, meanlog) 
+2026-12-22 20:09:06  [16/44] gt_finches_cells05_r4_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:06  [17/44] gt_finches_cells10_r1_fillT: start (10 cells, 10 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:06  [17/44] gt_finches_cells10_r1_fillT: done in 0.0 min 
+2026-12-22 20:09:06  [18/44] gt_finches_cells10_r3_fitAM_fillT: start (10 cells, 13 species, fit amplitude, meanlog) 
+2026-12-22 20:09:07  [18/44] gt_finches_cells10_r3_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:07  [19/44] gt_finches_cells10_r6_fillT: start (10 cells, 15 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:08  [19/44] gt_finches_cells10_r6_fillT: done in 0.0 min 
+2026-12-22 20:09:08  [20/44] gt_finches_cells20_r2_fitAM_fillT: start (20 cells, 16 species, fit amplitude, meanlog) 
+2026-12-22 20:09:09  [20/44] gt_finches_cells20_r2_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:09  [21/44] gt_finches_cells20_r5_fillT: start (20 cells, 17 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:10  [21/44] gt_finches_cells20_r5_fillT: done in 0.0 min 
+2026-12-22 20:09:10  [22/44] gt_finches_cells40_r1_fitAM_fillT: start (40 cells, 15 species, fit amplitude, meanlog) 
+2026-12-22 20:09:11  [22/44] gt_finches_cells40_r1_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:11  [23/44] gt_finches_cells40_r4_fillT: start (40 cells, 15 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:12  [23/44] gt_finches_cells40_r4_fillT: done in 0.0 min 
+2026-12-22 20:09:12  [24/44] gt_finches_cells40_r6_fitAM_fillT: start (40 cells, 17 species, fit amplitude, meanlog) 
+2026-12-22 20:09:13  [24/44] gt_finches_cells40_r6_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:13  [25/44] gt_finches_endem3_rank0295_fillT: start (30 cells, 17 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:13  [25/44] gt_finches_endem3_rank0295_fillT: done in 0.0 min 
+2026-12-22 20:09:13  [26/44] gt_finches_clust_low_r2_fillT: start (30 cells, 22 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:14  [26/44] gt_finches_clust_low_r2_fillT: done in 0.0 min 
+2026-12-22 20:09:14  [27/44] gt_finches_clust_high_r2_fillT: start (30 cells, 11 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:15  [27/44] gt_finches_clust_high_r2_fillT: done in 0.0 min 
+2026-12-22 20:09:15  [28/44] gt_tyrannidae_baseline_comp070_fillT: start (1048 cells, 310 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:25  [28/44] gt_tyrannidae_baseline_comp070_fillT: done in 0.2 min 
+2026-12-22 20:09:25  [29/44] gt_tyrannidae_cells05_r3_fillT: start (5 cells, 97 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:26  [29/44] gt_tyrannidae_cells05_r3_fillT: done in 0.0 min 
+2026-12-22 20:09:26  [30/44] gt_tyrannidae_cells05_r5_fitAM_fillT: start (5 cells, 180 species, fit amplitude, meanlog) 
+2026-12-22 20:09:26  [30/44] gt_tyrannidae_cells05_r5_fitAM_fillT: ERROR Insufficient plant range-size variation in the animal overlap area: only 3 distinct num_grid_cells value(s) found (minimum 4 required). The overlap between the plant occurrence data and the animal grid is too small to fit a log-normal distribution reliably. Check that 'species_counts' covers the full study extent and that the animal grid has adequate spatial overlap with the plant data. 
+2026-12-22 20:09:26  [31/44] gt_tyrannidae_cells10_r2_fillT: start (10 cells, 169 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:27  [31/44] gt_tyrannidae_cells10_r2_fillT: done in 0.0 min 
+2026-12-22 20:09:27  [32/44] gt_tyrannidae_cells10_r4_fitAM_fillT: start (10 cells, 190 species, fit amplitude, meanlog) 
+2026-12-22 20:09:28  [32/44] gt_tyrannidae_cells10_r4_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:28  [33/44] gt_tyrannidae_cells20_r1_fillT: start (20 cells, 198 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:29  [33/44] gt_tyrannidae_cells20_r1_fillT: done in 0.0 min 
+2026-12-22 20:09:29  [34/44] gt_tyrannidae_cells20_r3_fitAM_fillT: start (20 cells, 170 species, fit amplitude, meanlog) 
+2026-12-22 20:09:30  [34/44] gt_tyrannidae_cells20_r3_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:30  [35/44] gt_tyrannidae_cells20_r6_fillT: start (20 cells, 119 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:30  [35/44] gt_tyrannidae_cells20_r6_fillT: done in 0.0 min 
+2026-12-22 20:09:30  [36/44] gt_tyrannidae_cells40_r2_fitAM_fillT: start (40 cells, 190 species, fit amplitude, meanlog) 
+2026-12-22 20:09:32  [36/44] gt_tyrannidae_cells40_r2_fitAM_fillT: done in 0.0 min 
+2026-12-22 20:09:32  [37/44] gt_tyrannidae_cells40_r5_fillT: start (40 cells, 166 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:33  [37/44] gt_tyrannidae_cells40_r5_fillT: done in 0.0 min 
+2026-12-22 20:09:33  [38/44] gt_tyrannidae_band015to065_fillT: start (877 cells, 300 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:36  [38/44] gt_tyrannidae_band015to065_fillT: done in 0.1 min 
+2026-12-22 20:09:36  [39/44] gt_tyrannidae_clust_random_r1_fillT: start (30 cells, 178 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:37  [39/44] gt_tyrannidae_clust_random_r1_fillT: done in 0.0 min 
+2026-12-22 20:09:37  [40/44] gt_tyrannidae_clust_medium_r1_fillT: start (30 cells, 208 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:09:38  [40/44] gt_tyrannidae_clust_medium_r1_fillT: done in 0.0 min 
+2026-12-22 20:09:38  [41/44] gt_pooled_baseline_fillT: start (4482 cells, 485 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:10:02  [41/44] gt_pooled_baseline_fillT: done in 0.4 min 
+2026-12-22 20:10:02  [42/44] gt_pooled_species_Q1_fitAM_fillT: start (1219 cells, 116 species, fit amplitude, meanlog) 
+2026-12-22 20:10:06  [42/44] gt_pooled_species_Q1_fitAM_fillT: done in 0.1 min 
+2026-12-22 20:10:06  [43/44] gt_pooled_species_Q2_comp030_fillT: start (413 cells, 116 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:10:08  [43/44] gt_pooled_species_Q2_comp030_fillT: done in 0.0 min 
+2026-12-22 20:10:08  [44/44] gt_pooled_species_Q3_comp070_fillT: start (403 cells, 121 species, fit amplitude, meanlog, sdlog) 
+2026-12-22 20:10:09  [44/44] gt_pooled_species_Q3_comp070_fillT: done in 0.0 min 
+2026-12-22 20:10:09  04_runBirdTests.R finished 

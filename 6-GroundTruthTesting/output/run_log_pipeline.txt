@@ -1,0 +1,701 @@
+######## 03_buildBirdTestInputs Tue Dec 22 08:08:13 PM CST 2026
+Spherical geometry (s2) switched off
+Removing 208 old input files
+== antbirds
+  GBIF records in the Stage 1 grid: 83347 (176 species, 2666 cells)
+== finches
+  GBIF records in the Stage 1 grid: 10443 (26 species, 1504 cells)
+== tyrannidae
+  GBIF records in the Stage 1 grid: 434169 (317 species, 4440 cells)
+== pooled
+  pooled GBIF species: 515 (30 not in the range data, left out of the pooled tests)
+Design: 896 model runs (208 input files) -> /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/bird_test_design.csv
+      set          family  runs inputs fill_F fill_T cells_min cells_max
+   <char>          <char> <int>  <int>  <int>  <int>     <int>     <int>
+1:   main        richness    32      4     16     16      1504      4482
+2:   main    completeness    64     32     32     32        26      2002
+3:   main           cells   576     72    288    288         5        40
+4:  extra            band    36     18     18     18        10      1701
+5:  extra endemism_blocks    36     18     18     18        30        30
+6:  extra      clustering   120     60     60     60        30        30
+7:   main  truth_endemism    32      4     16     16      1219      4172
+######## 04_runBirdTests Tue Dec 22 08:08:35 PM CST 2026
+Starting 20 workers for 896 tests ...
+All 20 workers finished (logs: output/run_log_birdTests_w*.txt)
+######## 01_runBirdGroups Tue Dec 22 08:10:35 PM CST 2026
+
+Attaching package: ‘data.table’
+
+The following object is masked from ‘package:base’:
+
+    %notin%
+
+
+Attaching package: ‘dplyr’
+
+The following objects are masked from ‘package:data.table’:
+
+    between, first, last
+
+The following objects are masked from ‘package:stats’:
+
+    filter, lag
+
+The following objects are masked from ‘package:base’:
+
+    intersect, setdiff, setequal, union
+
+Function 'extract_dataset_summary_file' is ready to use.
+2026-12-22 20:10:36  gt_antbirds_gbif: start (data/antbirds/0000507-250424135625364_cleaned_taxaFixed.csv)
+Stage 2 (animal modelling): all 4 upstream files verified.
+  No existing outputs to archive in: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_antbirds_gbif/animal_model
+countOnly = TRUE: the gamma richness report and dataset summary are written, but species ranges are not simulated and no simulated occurrences, plots or correlation reports are produced. run_extinction_model() cannot use this output.
+  Plant cache 'plant_side_filled': loaded from /home/dominice/Desktop/AmAni/1-FilteringPlantData/output/plant_side_filled_cache.rds
+  Plant-side cache (fill_plants = TRUE): 10675 grid cells, 43807 plant species, 16867854 species x cell pairs.
+Running animal model for: gt_antbirds_gbif
+  Data:   data/antbirds/0000507-250424135625364_cleaned_taxaFixed.csv (format: csv)
+  Script: scripts/01_GBIFAnalysis.R
+  Output: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_antbirds_gbif/animal_model
+  Fit params: [amplitude, meanlog, sdlog]
+Using plant data type: range interpolated (filled)
+Linking to GEOS 3.12.1, GDAL 3.8.4, PROJ 9.4.0; sf_use_s2() is TRUE
+Reading GBIF data from: data/antbirds/0000507-250424135625364_cleaned_taxaFixed.csv
+[1] "There are 4 header columns in the raw data file."
+  Records after filtering: 208321 (232 species)
+  Records within Amazon grid: 83347 (176 species)
+elevatr v0.99.0 NOTE: Version 0.99.0 of 'elevatr' uses 'sf' and 'terra'.  Use 
+of the 'sp', 'raster', and underlying 'rgdal' packages by 'elevatr' is being 
+deprecated; however, get_elev_raster continues to return a RasterLayer.  This 
+will be dropped in future versions, so please plan accordingly.
+
+Attaching package: ‘terra’
+
+The following object is masked from ‘package:scales’:
+
+    rescale
+
+The following object is masked from ‘package:tidyr’:
+
+    extract
+
+The following object is masked from ‘package:data.table’:
+
+    shift
+
+  Plant cache 'amazon_clip_filled': loaded from /home/dominice/Desktop/AmAni/1-FilteringPlantData/output/amazon_clip_filled_cache.rds
+[1] "Starting spatial extent analysis...."
+COUNT-ONLY MODE: skipping range simulation, exports, plots and correlation reports.
+COUNT-ONLY MODE: plant-side inputs taken from the plant-side cache (fill_plants = TRUE).
+=======================================================
+ Dataset Summary (no cell filtering applied)
+ Generated: 2026-12-22 20:10:48
+=======================================================
+
+  Filter applied:   NO (min_occurrences = 0 or filtering disabled)
+
+--- Dataset counts ---
+  Grid cells:       2666
+  Total records:    83347
+  Total species:    176
+
+=======================================================
+Dataset summary written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_antbirds_gbif/animal_model/dataset_summary_20261222_201048.txt
+[1] "Plotting spatial extent of plant richness in the area of animal overlap..."
+  Plant log-normal fit: 3-parameter fit [amplitude, meanlog and sdlog estimated]
+  Shape-shift parameters (fit_params = [amplitude, meanlog, sdlog]):
+    Plant MDD meanlog = 2.167,  sdlog = 2.8492
+    Animal log-normal fit: amplitude only [3-parameter fit failed - meanlog and sdlog on a bound; 2-parameter fit with sdlog fixed failed - meanlog on a bound]
+    delta_meanlog = 0 (fallback - not estimable, plant value used)
+    ratio_sdlog   = 1 (fallback - not estimable, plant value used)
+Skipping range simulation. Extent scaling factor is: 0.00107211140676803
+  RICHNESS FLOOR: surrogate estimate (47 species) is below observed richness (176); raised to observed.
+Calculating input for sampling-based linear model extension...
+[compute_cell_stats] Computing per-site abundance...
+[compute_cell_stats] Aggregating to site-level statistics (method: Chao1)...
+[compute_cell_stats] Done (Chao1). Sites: 2666 | Median completeness: 0.667
+  RICHNESS FLOOR: total-model estimate (100.1 species) is below observed richness (176); raised to observed.
+  Sampling model: partialGamma = 176 -> fullGamma = 176.0 (prop_error = 0.7583, 95% PI: [176.0, 176.0])
+  chao2_completeness (regional): 0.985 (S_obs = 176, Q1 = 4, Q2 = 3, m = 2666 grid cells, S_Chao2 = 178.7)
+  Count-only mode: gamma = 176 (no range simulation)
+  gammaErrorType = 'narrow'
+[1] 176
+COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.
+[1] "Exporting the plant extent model..."
+[1] "Calculating gamma richness of animal based on species richness scaling, with error ranges."
+Sampling extension report written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_antbirds_gbif/animal_model/sampling_extension_report_20261222_201050.txt
+[1] "Done."
+
+Animal modelling complete.
+2026-12-22 20:10:50  gt_antbirds_gbif: done in 0.2 min
+2026-12-22 20:10:50  gt_antbirds_ranges: start (data/allBirds_fromRanges/birdRange_standin_points_antbirds_gbifNames.csv)
+Stage 2 (animal modelling): all 4 upstream files verified.
+  No existing outputs to archive in: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_antbirds_ranges/animal_model
+countOnly = TRUE: the gamma richness report and dataset summary are written, but species ranges are not simulated and no simulated occurrences, plots or correlation reports are produced. run_extinction_model() cannot use this output.
+  Plant cache 'plant_side_filled': reusing in-memory copy.
+  Plant-side cache (fill_plants = TRUE): 10675 grid cells, 43807 plant species, 16867854 species x cell pairs.
+Running animal model for: gt_antbirds_ranges
+  Data:   data/allBirds_fromRanges/birdRange_standin_points_antbirds_gbifNames.csv (format: csv)
+  Script: scripts/01_GBIFAnalysis.R
+  Output: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_antbirds_ranges/animal_model
+  Fit params: [amplitude, meanlog, sdlog]
+Using plant data type: range interpolated (filled)
+Reading GBIF data from: data/allBirds_fromRanges/birdRange_standin_points_antbirds_gbifNames.csv
+[1] "There are 11 header columns in the raw data file."
+  Records after filtering: 520029 (172 species)
+  Records within Amazon grid: 346947 (172 species)
+  Plant cache 'amazon_clip_filled': reusing in-memory copy.
+[1] "Starting spatial extent analysis...."
+COUNT-ONLY MODE: skipping range simulation, exports, plots and correlation reports.
+COUNT-ONLY MODE: plant-side inputs taken from the plant-side cache (fill_plants = TRUE).
+=======================================================
+ Dataset Summary (no cell filtering applied)
+ Generated: 2026-12-22 20:11:16
+=======================================================
+
+  Filter applied:   NO (min_occurrences = 0 or filtering disabled)
+
+--- Dataset counts ---
+  Grid cells:       10382
+  Total records:    346947
+  Total species:    172
+
+=======================================================
+Dataset summary written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_antbirds_ranges/animal_model/dataset_summary_20261222_201116.txt
+[1] "Plotting spatial extent of plant richness in the area of animal overlap..."
+  Plant log-normal fit: 3-parameter fit [amplitude, meanlog and sdlog estimated]
+  Shape-shift parameters (fit_params = [amplitude, meanlog, sdlog]):
+    Plant MDD meanlog = 2.492,  sdlog = 2.2932
+    Animal log-normal fit: amplitude only [3-parameter fit failed - meanlog and sdlog on a bound; 2-parameter fit with sdlog fixed failed - meanlog on a bound]
+    delta_meanlog = 0 (fallback - not estimable, plant value used)
+    ratio_sdlog   = 1 (fallback - not estimable, plant value used)
+Skipping range simulation. Extent scaling factor is: 0.000843902642978618
+  RICHNESS FLOOR: surrogate estimate (37 species) is below observed richness (172); raised to observed.
+  Count-only mode: gamma = 172 (no range simulation)
+  gammaErrorType = 'narrow'
+[1] 172
+COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.
+[1] "Exporting the plant extent model..."
+[1] "Calculating gamma richness of animal based on species richness scaling, with error ranges."
+[1] "Done."
+
+Animal modelling complete.
+2026-12-22 20:11:19  gt_antbirds_ranges: done in 0.5 min
+2026-12-22 20:11:19  gt_finches_gbif: start (data/finches/0011407-250402121839773_cleaned_taxaFixed.csv)
+Stage 2 (animal modelling): all 4 upstream files verified.
+  No existing outputs to archive in: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_finches_gbif/animal_model
+countOnly = TRUE: the gamma richness report and dataset summary are written, but species ranges are not simulated and no simulated occurrences, plots or correlation reports are produced. run_extinction_model() cannot use this output.
+  Plant cache 'plant_side_filled': reusing in-memory copy.
+  Plant-side cache (fill_plants = TRUE): 10675 grid cells, 43807 plant species, 16867854 species x cell pairs.
+Running animal model for: gt_finches_gbif
+  Data:   data/finches/0011407-250402121839773_cleaned_taxaFixed.csv (format: csv)
+  Script: scripts/01_GBIFAnalysis.R
+  Output: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_finches_gbif/animal_model
+  Fit params: [amplitude, meanlog, sdlog]
+Using plant data type: range interpolated (filled)
+Reading GBIF data from: data/finches/0011407-250402121839773_cleaned_taxaFixed.csv
+[1] "There are 4 header columns in the raw data file."
+  Records after filtering: 56552 (35 species)
+  Records within Amazon grid: 10443 (26 species)
+  Plant cache 'amazon_clip_filled': reusing in-memory copy.
+[1] "Starting spatial extent analysis...."
+COUNT-ONLY MODE: skipping range simulation, exports, plots and correlation reports.
+COUNT-ONLY MODE: plant-side inputs taken from the plant-side cache (fill_plants = TRUE).
+=======================================================
+ Dataset Summary (no cell filtering applied)
+ Generated: 2026-12-22 20:11:22
+=======================================================
+
+  Filter applied:   NO (min_occurrences = 0 or filtering disabled)
+
+--- Dataset counts ---
+  Grid cells:       1504
+  Total records:    10443
+  Total species:    26
+
+=======================================================
+Dataset summary written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_finches_gbif/animal_model/dataset_summary_20261222_201122.txt
+[1] "Plotting spatial extent of plant richness in the area of animal overlap..."
+  Plant log-normal fit: 3-parameter fit [amplitude, meanlog and sdlog estimated]
+  Shape-shift parameters (fit_params = [amplitude, meanlog, sdlog]):
+    Plant MDD meanlog = 2.3879,  sdlog = 4.788
+    Animal log-normal fit: amplitude only [3-parameter fit failed - meanlog on a bound; 2-parameter fit with sdlog fixed failed - meanlog on a bound]
+    delta_meanlog = 0 (fallback - not estimable, plant value used)
+    ratio_sdlog   = 1 (fallback - not estimable, plant value used)
+Skipping range simulation. Extent scaling factor is: 0.000389847633475633
+  RICHNESS FLOOR: surrogate estimate (17 species) is below observed richness (26); raised to observed.
+Calculating input for sampling-based linear model extension...
+[compute_cell_stats] Computing per-site abundance...
+[compute_cell_stats] Aggregating to site-level statistics (method: Chao1)...
+[compute_cell_stats] Done (Chao1). Sites: 1504 | Median completeness: 1
+  RICHNESS FLOOR: total-model estimate (14.3 species) is below observed richness (26); raised to observed.
+  Sampling model: partialGamma = 26 -> fullGamma = 26.0 (prop_error = 0.8130, 95% PI: [26.0, 26.0])
+  chao2_completeness (regional): 0.963 (S_obs = 26, Q1 = 2, Q2 = 0, m = 1504 grid cells, S_Chao2 = 27.0)
+  Count-only mode: gamma = 26 (no range simulation)
+  gammaErrorType = 'narrow'
+[1] 26
+COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.
+[1] "Exporting the plant extent model..."
+[1] "Calculating gamma richness of animal based on species richness scaling, with error ranges."
+Sampling extension report written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_finches_gbif/animal_model/sampling_extension_report_20261222_201123.txt
+[1] "Done."
+
+Animal modelling complete.
+2026-12-22 20:11:23  gt_finches_gbif: done in 0.1 min
+2026-12-22 20:11:23  gt_finches_ranges: start (data/allBirds_fromRanges/birdRange_standin_points_finches_gbifNames.csv)
+Stage 2 (animal modelling): all 4 upstream files verified.
+  No existing outputs to archive in: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_finches_ranges/animal_model
+countOnly = TRUE: the gamma richness report and dataset summary are written, but species ranges are not simulated and no simulated occurrences, plots or correlation reports are produced. run_extinction_model() cannot use this output.
+  Plant cache 'plant_side_filled': reusing in-memory copy.
+  Plant-side cache (fill_plants = TRUE): 10675 grid cells, 43807 plant species, 16867854 species x cell pairs.
+Running animal model for: gt_finches_ranges
+  Data:   data/allBirds_fromRanges/birdRange_standin_points_finches_gbifNames.csv (format: csv)
+  Script: scripts/01_GBIFAnalysis.R
+  Output: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_finches_ranges/animal_model
+  Fit params: [amplitude, meanlog, sdlog]
+Using plant data type: range interpolated (filled)
+Reading GBIF data from: data/allBirds_fromRanges/birdRange_standin_points_finches_gbifNames.csv
+[1] "There are 11 header columns in the raw data file."
+  Records after filtering: 68406 (25 species)
+  Records within Amazon grid: 47666 (25 species)
+  Plant cache 'amazon_clip_filled': reusing in-memory copy.
+[1] "Starting spatial extent analysis...."
+COUNT-ONLY MODE: skipping range simulation, exports, plots and correlation reports.
+COUNT-ONLY MODE: plant-side inputs taken from the plant-side cache (fill_plants = TRUE).
+=======================================================
+ Dataset Summary (no cell filtering applied)
+ Generated: 2026-12-22 20:11:38
+=======================================================
+
+  Filter applied:   NO (min_occurrences = 0 or filtering disabled)
+
+--- Dataset counts ---
+  Grid cells:       10658
+  Total records:    47666
+  Total species:    25
+
+=======================================================
+Dataset summary written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_finches_ranges/animal_model/dataset_summary_20261222_201138.txt
+[1] "Plotting spatial extent of plant richness in the area of animal overlap..."
+  Plant log-normal fit: 3-parameter fit [amplitude, meanlog and sdlog estimated]
+  Shape-shift parameters (fit_params = [amplitude, meanlog, sdlog]):
+    Plant MDD meanlog = 2.4119,  sdlog = 2.262
+    Animal log-normal fit: amplitude only [3-parameter fit failed - meanlog and sdlog on a bound; 2-parameter fit with sdlog fixed failed - meanlog on a bound]
+    delta_meanlog = 0 (fallback - not estimable, plant value used)
+    ratio_sdlog   = 1 (fallback - not estimable, plant value used)
+Skipping range simulation. Extent scaling factor is: 0.000270161474551715
+  RICHNESS FLOOR: surrogate estimate (12 species) is below observed richness (25); raised to observed.
+  Count-only mode: gamma = 25 (no range simulation)
+  gammaErrorType = 'narrow'
+[1] 25
+COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.
+[1] "Exporting the plant extent model..."
+[1] "Calculating gamma richness of animal based on species richness scaling, with error ranges."
+[1] "Done."
+
+Animal modelling complete.
+2026-12-22 20:11:40  gt_finches_ranges: done in 0.3 min
+2026-12-22 20:11:40  gt_tyrannidae_gbif: start (data/tyrannidae/0063441-260226173443078_cleaned_taxaFixed.csv)
+Stage 2 (animal modelling): all 4 upstream files verified.
+  No existing outputs to archive in: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_tyrannidae_gbif/animal_model
+countOnly = TRUE: the gamma richness report and dataset summary are written, but species ranges are not simulated and no simulated occurrences, plots or correlation reports are produced. run_extinction_model() cannot use this output.
+  Plant cache 'plant_side_filled': reusing in-memory copy.
+  Plant-side cache (fill_plants = TRUE): 10675 grid cells, 43807 plant species, 16867854 species x cell pairs.
+Running animal model for: gt_tyrannidae_gbif
+  Data:   data/tyrannidae/0063441-260226173443078_cleaned_taxaFixed.csv (format: csv)
+  Script: scripts/01_GBIFAnalysis.R
+  Output: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_tyrannidae_gbif/animal_model
+  Fit params: [amplitude, meanlog, sdlog]
+Using plant data type: range interpolated (filled)
+Reading GBIF data from: data/tyrannidae/0063441-260226173443078_cleaned_taxaFixed.csv
+[1] "There are 4 header columns in the raw data file."
+  Records after filtering: 2269972 (384 species)
+  Records within Amazon grid: 434169 (317 species)
+  Plant cache 'amazon_clip_filled': reusing in-memory copy.
+[1] "Starting spatial extent analysis...."
+COUNT-ONLY MODE: skipping range simulation, exports, plots and correlation reports.
+COUNT-ONLY MODE: plant-side inputs taken from the plant-side cache (fill_plants = TRUE).
+=======================================================
+ Dataset Summary (no cell filtering applied)
+ Generated: 2026-12-22 20:12:10
+=======================================================
+
+  Filter applied:   NO (min_occurrences = 0 or filtering disabled)
+
+--- Dataset counts ---
+  Grid cells:       4440
+  Total records:    434169
+  Total species:    317
+
+=======================================================
+Dataset summary written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_tyrannidae_gbif/animal_model/dataset_summary_20261222_201210.txt
+[1] "Plotting spatial extent of plant richness in the area of animal overlap..."
+  Plant log-normal fit: 3-parameter fit [amplitude, meanlog and sdlog estimated]
+  Shape-shift parameters (fit_params = [amplitude, meanlog, sdlog]):
+    Plant MDD meanlog = 2.1315,  sdlog = 2.5676
+    Animal MDD meanlog = 7.9573,  sdlog = 2.5676
+    Animal log-normal fit: 2-parameter fallback [sdlog fixed at plant value, meanlog estimated; 3-parameter fit failed - meanlog and sdlog on a bound]
+    delta_meanlog = 5.8258 (active)
+    ratio_sdlog   = 1 (fallback - fixed at plant value)
+Skipping range simulation. Extent scaling factor is: 0.0030344297979345
+  Applying shape transformation: delta_meanlog = 5.8258, ratio_sdlog = 1, pivot (Amazon-wide mean log range size) = 3.7272
+  RICHNESS FLOOR: surrogate estimate (133 species) is below observed richness (317); raised to observed.
+Calculating input for sampling-based linear model extension...
+[compute_cell_stats] Computing per-site abundance...
+[compute_cell_stats] Aggregating to site-level statistics (method: Chao1)...
+[compute_cell_stats] Done (Chao1). Sites: 4440 | Median completeness: 0.621
+  RICHNESS FLOOR: total-model estimate (181.4 species) is below observed richness (317); raised to observed.
+  Sampling model: partialGamma = 317 -> fullGamma = 317.0 (prop_error = 0.7472, 95% PI: [317.0, 317.0])
+  chao2_completeness (regional): 0.928 (S_obs = 317, Q1 = 14, Q2 = 4, m = 4440 grid cells, S_Chao2 = 341.5)
+  Count-only mode: gamma = 317 (no range simulation)
+  gammaErrorType = 'narrow'
+[1] 317
+COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.
+[1] "Exporting the plant extent model..."
+[1] "Calculating gamma richness of animal based on species richness scaling, with error ranges."
+Sampling extension report written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_tyrannidae_gbif/animal_model/sampling_extension_report_20261222_201212.txt
+[1] "Done."
+
+Animal modelling complete.
+2026-12-22 20:12:12  gt_tyrannidae_gbif: done in 0.5 min
+2026-12-22 20:12:12  gt_tyrannidae_ranges: start (data/allBirds_fromRanges/birdRange_standin_points_tyrannidae_gbifNames.csv)
+Stage 2 (animal modelling): all 4 upstream files verified.
+  No existing outputs to archive in: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_tyrannidae_ranges/animal_model
+countOnly = TRUE: the gamma richness report and dataset summary are written, but species ranges are not simulated and no simulated occurrences, plots or correlation reports are produced. run_extinction_model() cannot use this output.
+  Plant cache 'plant_side_filled': reusing in-memory copy.
+  Plant-side cache (fill_plants = TRUE): 10675 grid cells, 43807 plant species, 16867854 species x cell pairs.
+Running animal model for: gt_tyrannidae_ranges
+  Data:   data/allBirds_fromRanges/birdRange_standin_points_tyrannidae_gbifNames.csv (format: csv)
+  Script: scripts/01_GBIFAnalysis.R
+  Output: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_tyrannidae_ranges/animal_model
+  Fit params: [amplitude, meanlog, sdlog]
+Using plant data type: range interpolated (filled)
+Reading GBIF data from: data/allBirds_fromRanges/birdRange_standin_points_tyrannidae_gbifNames.csv
+[1] "There are 11 header columns in the raw data file."
+  Records after filtering: 1016776 (310 species)
+  Records within Amazon grid: 695108 (310 species)
+  Plant cache 'amazon_clip_filled': reusing in-memory copy.
+[1] "Starting spatial extent analysis...."
+COUNT-ONLY MODE: skipping range simulation, exports, plots and correlation reports.
+COUNT-ONLY MODE: plant-side inputs taken from the plant-side cache (fill_plants = TRUE).
+=======================================================
+ Dataset Summary (no cell filtering applied)
+ Generated: 2026-12-22 20:12:49
+=======================================================
+
+  Filter applied:   NO (min_occurrences = 0 or filtering disabled)
+
+--- Dataset counts ---
+  Grid cells:       10673
+  Total records:    695108
+  Total species:    310
+
+=======================================================
+Dataset summary written to: /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/runs/gt_tyrannidae_ranges/animal_model/dataset_summary_20261222_201249.txt
+[1] "Plotting spatial extent of plant richness in the area of animal overlap..."
+  Plant log-normal fit: 3-parameter fit [amplitude, meanlog and sdlog estimated]
+  Shape-shift parameters (fit_params = [amplitude, meanlog, sdlog]):
+    Plant MDD meanlog = 2.4133,  sdlog = 2.2699
+    Animal log-normal fit: amplitude only [3-parameter fit failed - meanlog and sdlog on a bound; 2-parameter fit with sdlog fixed failed - meanlog on a bound]
+    delta_meanlog = 0 (fallback - not estimable, plant value used)
+    ratio_sdlog   = 1 (fallback - not estimable, plant value used)
+Skipping range simulation. Extent scaling factor is: 0.00107768546654558
+  RICHNESS FLOOR: surrogate estimate (47 species) is below observed richness (310); raised to observed.
+  Count-only mode: gamma = 310 (no range simulation)
+  gammaErrorType = 'narrow'
+[1] 310
+COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.
+[1] "Exporting the plant extent model..."
+[1] "Calculating gamma richness of animal based on species richness scaling, with error ranges."
+[1] "Done."
+
+Animal modelling complete.
+2026-12-22 20:12:52  gt_tyrannidae_ranges: done in 0.7 min
+There were 11 warnings (use warnings() to see them)
+2026-12-22 20:12:52  01_runBirdGroups.R finished
+######## 02_compareBirdGamma Tue Dec 22 08:12:52 PM CST 2026
+Spherical geometry (s2) switched off
+        group dataset truth_species observed_species observed_cells
+       <char>  <char>         <int>            <int>          <int>
+1:   antbirds    gbif           172              176           2666
+2:   antbirds  ranges           172              172          10382
+3:    finches    gbif            25               26           1504
+4:    finches  ranges            25               25          10658
+5: tyrannidae    gbif           310              317           4440
+6: tyrannidae  ranges           310              310          10673
+   surrogate_estimate floor_triggered total_estimate surrogate_error
+                <num>          <lgcl>          <num>           <num>
+1:                 47            TRUE            176          -0.727
+2:                 37            TRUE             NA          -0.785
+3:                 17            TRUE             26          -0.320
+4:                 12            TRUE             NA          -0.520
+5:                133            TRUE            317          -0.571
+6:                 47            TRUE             NA          -0.848
+   total_error
+         <num>
+1:       0.023
+2:          NA
+3:       0.040
+4:          NA
+5:       0.023
+6:          NA
+Wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/bird_gamma_comparison.csv and .pdf
+######## 05_compareBirdTests Tue Dec 22 08:13:26 PM CST 2026
+852 of 896 tests have a gamma report
+Wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/bird_test_results.csv and .pdf
+######## 06_analyseBirdTestAccuracy Tue Dec 22 08:13:30 PM CST 2026
+Spherical geometry (s2) switched off
+Reading model reports ...
+  852 of 896 tests have a gamma report
+Characterising 208 input datasets ...
+Variable importance ...
+Figures ...
+
+== Median |log2 error| (0 = exact, 1 = 2-fold): surrogate 0.85, total 1.32; interval coverage 23%
+
+== Best configurations (total model):
+           family       level fill_plants n_tests median_surr_abs_log2
+           <char>      <char>      <char>   <int>                <num>
+1: truth_endemism          Q2        TRUE       1            2.4651227
+2:           band   0.15-0.85        TRUE       3            1.0687128
+3:           band   0.15-0.75        TRUE       3            0.9184701
+4:       richness   full data        TRUE       4            1.5462589
+5: truth_endemism          Q4        TRUE       1            2.7407572
+6:   completeness comp >= 0.3        TRUE       8            1.5594181
+7:   completeness comp >= 0.5        TRUE       8            1.3623757
+8:   completeness comp >= 0.7        TRUE       8            1.3923221
+   median_total_abs_log2 total_pi_coverage
+                   <num>             <num>
+1:            0.01140476         0.0000000
+2:            0.01687382         0.6666667
+3:            0.03394733         0.6666667
+4:            0.04487520         0.0000000
+5:            0.05794735         0.0000000
+6:            0.06097417         0.2500000
+7:            0.06097417         0.1250000
+8:            0.06388440         0.3750000
+
+== Worst configurations (total model):
+            family    level fill_plants n_tests median_surr_abs_log2
+            <char>   <char>      <char>   <int>                <num>
+1:           cells 05 cells       FALSE       9             2.028569
+2:           cells 10 cells       FALSE      17             1.409786
+3: endemism_blocks  block 4       FALSE       3             1.306958
+4:           cells 05 cells        TRUE      17             1.378512
+5: endemism_blocks  block 2       FALSE       3             1.096741
+6: endemism_blocks  block 5       FALSE       3             1.028569
+7: endemism_blocks  block 3       FALSE       3             1.384307
+8:      clustering   random       FALSE      15             1.286881
+   median_total_abs_log2 total_pi_coverage
+                   <num>             <num>
+1:              4.229166                 0
+2:              3.990130                 0
+3:              3.794495                 0
+4:              3.539979                 0
+5:              3.473235                 0
+6:              3.394655                 0
+7:              3.276356                 0
+8:              3.210119                 0
+
+== Top 5 variables per DV (partial eta-squared):
+                      DV                       IV    IV_type partial_eta_sq
+                  <char>                   <char>     <char>          <num>
+ 1:      surr_log2_ratio              log_n_cells   sampling          0.257
+ 2:      surr_log2_ratio            delta_meanlog      model          0.041
+ 3:      surr_log2_ratio      true_cell_comp_mean   sampling          0.031
+ 4:      surr_log2_ratio       prop_species_total   sampling          0.031
+ 5:      surr_log2_ratio sample_cell_endemism_log biological          0.022
+ 6:  surr_abs_log2_error          cell_cover_prop   sampling          0.104
+ 7:  surr_abs_log2_error              fill_plants      model          0.073
+ 8:  surr_abs_log2_error     truth_mean_log_range biological          0.040
+ 9:  surr_abs_log2_error       prop_species_total   sampling          0.037
+10:  surr_abs_log2_error            delta_meanlog      model          0.033
+11:     total_log2_ratio              fill_plants      model          0.495
+12:     total_log2_ratio              log_n_cells   sampling          0.159
+13:     total_log2_ratio          cell_cover_prop   sampling          0.091
+14:     total_log2_ratio            delta_meanlog      model          0.021
+15:     total_log2_ratio        log_truth_species biological          0.018
+16: total_abs_log2_error              fill_plants      model          0.464
+17: total_abs_log2_error              log_n_cells   sampling          0.147
+18: total_abs_log2_error          cell_cover_prop   sampling          0.078
+19: total_abs_log2_error            delta_meanlog      model          0.014
+20: total_abs_log2_error         animal_fit_stage      model          0.012
+21:  total_pi_log2_width              log_n_cells   sampling          0.059
+22:  total_pi_log2_width            chao1_comp_sd   sampling          0.016
+23:  total_pi_log2_width      true_cell_comp_mean   sampling          0.014
+24:  total_pi_log2_width         animal_fit_stage      model          0.007
+25:  total_pi_log2_width       chao2_completeness   sampling          0.004
+                      DV                       IV    IV_type partial_eta_sq
+                  <char>                   <char>     <char>          <num>
+    std_coef
+       <num>
+ 1:   -1.272
+ 2:   -0.185
+ 3:   -0.265
+ 4:    0.394
+ 5:   -0.205
+ 6:    0.374
+ 7:       NA
+ 8:    0.482
+ 9:   -0.499
+10:   -0.190
+11:       NA
+12:   -1.286
+13:    0.413
+14:   -0.179
+15:    0.473
+16:       NA
+17:   -1.217
+18:    0.376
+19:   -0.142
+20:       NA
+21:   -0.492
+22:    0.094
+23:   -0.162
+24:       NA
+25:   -0.047
+    std_coef
+       <num>
+
+== Plant filling (median paired difference filled - unfilled; < 0 = filling better):
+                measure subset     n median_diff            p share_fill_better
+                 <char> <char> <int>       <num>        <num>             <num>
+1:  surr_abs_log2_error    all   198  -0.2508004 6.906265e-10         0.6363636
+2: total_abs_log2_error    all   198  -1.5783814 3.766924e-33         0.9747475
+3:  total_pi_log2_width    all   198   0.1342762 8.526027e-01         0.4292929
+
+Wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy
+######## 07_plotSamplingEffects Tue Dec 22 08:16:22 PM CST 2026
+Main-set baseline rows: 149
+Pairing fill_plants levels per panel:
+  true_richness   
+    [pair] 4 of 4 inputs kept; rows per fill_plants: FALSE = 4, TRUE = 4
+  true_endemism   
+    [pair] 4 of 4 inputs kept; rows per fill_plants: FALSE = 4, TRUE = 4
+  sampled_range   
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+  n_cells         
+    [pair] 62 of 71 inputs kept; rows per fill_plants: FALSE = 62, TRUE = 62
+  clustering      
+    [pair] 62 of 71 inputs kept; rows per fill_plants: FALSE = 62, TRUE = 62
+  records_per_cell
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+  chao2           
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+  chao1_mean      
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+  chao1_sd        
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+== surr_abs_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_sampling_effects_surr_abs_prop_error.png / .pdf / .svg
+== surr_signed_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_sampling_effects_surr_signed_prop_error.png / .pdf / .svg
+== total_abs_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_sampling_effects_total_abs_prop_error.png / .pdf / .svg
+== total_signed_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_sampling_effects_total_signed_prop_error.png / .pdf / .svg
+There were 36 warnings (use warnings() to see them)
+                         dv            panel     n    r2  eta2 p_value
+                     <char>           <char> <int> <num> <num>   <num>
+ 1:     surr_abs_prop_error    true_richness     8 0.536 0.536 3.9e-02
+ 2:     surr_abs_prop_error    true_endemism     8 0.500 0.500 5.0e-02
+ 3:     surr_abs_prop_error    sampled_range   140 0.096 0.096 2.0e-04
+ 4:     surr_abs_prop_error          n_cells   124 0.255 0.255 2.3e-09
+ 5:     surr_abs_prop_error       clustering   124 0.020 0.020 1.2e-01
+ 6:     surr_abs_prop_error records_per_cell   140 0.027 0.027 5.5e-02
+ 7:     surr_abs_prop_error            chao2   140 0.040 0.040 1.8e-02
+ 8:     surr_abs_prop_error       chao1_mean   140 0.048 0.048 9.0e-03
+ 9:     surr_abs_prop_error         chao1_sd   140 0.022 0.022 8.1e-02
+10:  surr_signed_prop_error    true_richness     8 0.536 0.536 3.9e-02
+11:  surr_signed_prop_error    true_endemism     8 0.500 0.500 5.0e-02
+12:  surr_signed_prop_error    sampled_range   140 0.331 0.331 1.1e-13
+13:  surr_signed_prop_error          n_cells   124 0.272 0.272 5.1e-10
+14:  surr_signed_prop_error       clustering   124 0.017 0.017 1.5e-01
+15:  surr_signed_prop_error records_per_cell   140 0.003 0.003 5.2e-01
+16:  surr_signed_prop_error            chao2   140 0.084 0.084 5.3e-04
+17:  surr_signed_prop_error       chao1_mean   140 0.094 0.094 2.2e-04
+18:  surr_signed_prop_error         chao1_sd   140 0.056 0.056 5.1e-03
+19:    total_abs_prop_error    true_richness     8 0.094 0.094 4.6e-01
+20:    total_abs_prop_error    true_endemism     8 0.188 0.188 2.8e-01
+21:    total_abs_prop_error    sampled_range   140 0.150 0.150 2.2e-06
+22:    total_abs_prop_error          n_cells   124 0.219 0.219 4.2e-08
+23:    total_abs_prop_error       clustering   124 0.035 0.035 3.6e-02
+24:    total_abs_prop_error records_per_cell   140 0.004 0.004 4.6e-01
+25:    total_abs_prop_error            chao2   140 0.006 0.006 3.7e-01
+26:    total_abs_prop_error       chao1_mean   140 0.002 0.002 6.4e-01
+27:    total_abs_prop_error         chao1_sd   140 0.007 0.007 3.3e-01
+28: total_signed_prop_error    true_richness     8 0.053 0.053 5.8e-01
+29: total_signed_prop_error    true_endemism     8 0.157 0.157 3.3e-01
+30: total_signed_prop_error    sampled_range   140 0.151 0.151 2.1e-06
+31: total_signed_prop_error          n_cells   124 0.220 0.220 4.0e-08
+32: total_signed_prop_error       clustering   124 0.036 0.036 3.6e-02
+33: total_signed_prop_error records_per_cell   140 0.004 0.004 4.6e-01
+34: total_signed_prop_error            chao2   140 0.006 0.006 3.6e-01
+35: total_signed_prop_error       chao1_mean   140 0.002 0.002 6.3e-01
+36: total_signed_prop_error         chao1_sd   140 0.007 0.007 3.3e-01
+                         dv            panel     n    r2  eta2 p_value
+                     <char>           <char> <int> <num> <num>   <num>
+######## 08_plotParameterEffects Tue Dec 22 08:16:34 PM CST 2026
+Pairing fill_plants levels per panel:
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 280, TRUE = 280
+    [pair] 32 of 32 inputs kept; rows per fill_plants: FALSE = 32, TRUE = 32
+    [pair] 32 of 32 inputs kept; rows per fill_plants: FALSE = 32, TRUE = 32
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+    [pair] 70 of 79 inputs kept; rows per fill_plants: FALSE = 70, TRUE = 70
+== surr_abs_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_parameter_effects_surr_abs_prop_error.png / .pdf / .svg
+== surr_signed_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_parameter_effects_surr_signed_prop_error.png / .pdf / .svg
+There were 16 warnings (use warnings() to see them)
+                        dv              panel     n  eta2 p_value
+                    <char>             <char> <int> <num>   <num>
+ 1:    surr_abs_prop_error        fill_plants   140 0.005 4.2e-01
+ 2:    surr_abs_prop_error         fit_params   560 0.000 1.0e+00
+ 3:    surr_abs_prop_error completeness_floor    64 0.198 2.3e-04
+ 4:    surr_abs_prop_error   n_cells_filtered    64 0.171 6.9e-04
+ 5:    surr_abs_prop_error          fit_stage   140 0.000 1.0e+00
+ 6:    surr_abs_prop_error      delta_meanlog   140 0.115 4.2e-05
+ 7:    surr_abs_prop_error        ratio_sdlog   140 0.000 9.9e-01
+ 8: surr_signed_prop_error        fill_plants   140 0.001 7.6e-01
+ 9: surr_signed_prop_error         fit_params   560 0.000 1.0e+00
+10: surr_signed_prop_error completeness_floor    64 0.237 4.5e-05
+11: surr_signed_prop_error   n_cells_filtered    64 0.224 7.8e-05
+12: surr_signed_prop_error          fit_stage   140 0.040 1.8e-02
+13: surr_signed_prop_error      delta_meanlog   140 0.098 1.7e-04
+14: surr_signed_prop_error        ratio_sdlog   140 0.001 7.9e-01
+######## 09_plotExtraTests Tue Dec 22 08:16:40 PM CST 2026
+Extra-set rows: 192
+Pairing fill_plants levels per panel:
+    [pair] 18 of 18 inputs kept; rows per fill_plants: FALSE = 18, TRUE = 18
+    [pair] 18 of 18 inputs kept; rows per fill_plants: FALSE = 18, TRUE = 18
+    [pair] 60 of 60 inputs kept; rows per fill_plants: FALSE = 60, TRUE = 60
+    [pair] 60 of 60 inputs kept; rows per fill_plants: FALSE = 60, TRUE = 60
+== surr_abs_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_extra_tests_surr_abs_prop_error.png / .pdf / .svg
+== surr_signed_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_extra_tests_surr_signed_prop_error.png / .pdf / .svg
+== total_abs_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_extra_tests_total_abs_prop_error.png / .pdf / .svg
+== total_signed_prop_error ==
+  wrote /home/dominice/Desktop/AmAni/6-GroundTruthTesting/output/accuracy/bird_extra_tests_total_signed_prop_error.png / .pdf / .svg
+There were 18 warnings (use warnings() to see them)
+                         dv  panel     n  eta2 p_value
+                     <char> <char> <int> <num>   <num>
+ 1:     surr_abs_prop_error   band    36 0.099 6.2e-02
+ 2:     surr_abs_prop_error  endem    36 0.143 4.3e-01
+ 3:     surr_abs_prop_error  clust   120 0.232 9.5e-07
+ 4:     surr_abs_prop_error  space   120 0.131 4.8e-05
+ 5:  surr_signed_prop_error   band    36 0.313 3.9e-04
+ 6:  surr_signed_prop_error  endem    36 0.147 4.2e-01
+ 7:  surr_signed_prop_error  clust   120 0.222 2.0e-06
+ 8:  surr_signed_prop_error  space   120 0.126 6.8e-05
+ 9:    total_abs_prop_error   band    36 0.077 1.0e-01
+10:    total_abs_prop_error  endem    36 0.070 8.1e-01
+11:    total_abs_prop_error  clust   120 0.075 2.9e-02
+12:    total_abs_prop_error  space   120 0.068 4.1e-03
+13: total_signed_prop_error   band    36 0.072 1.1e-01
+14: total_signed_prop_error  endem    36 0.070 8.1e-01
+15: total_signed_prop_error  clust   120 0.075 2.9e-02
+16: total_signed_prop_error  space   120 0.067 4.4e-03
+ALL DONE Tue Dec 22 08:16:46 PM CST 2026

@@ -3,16 +3,23 @@
 #   01_runBirdGroups.R      range maps vs GBIF, no filtering (6 runs)
 #   02_compareBirdGamma.R   -> output/bird_gamma_comparison.csv / .pdf
 #   03_buildBirdTestInputs.R  GBIF filtering / sampling test inputs + design table
-#   04_runBirdTests.R       runs every test in the design table
+#   04_runBirdTests.R       runs every test in the design table (gt_workers
+#                           parallel worker processes)
 #   05_compareBirdTests.R   -> output/bird_test_results.csv / .pdf
 #   06_analyseBirdTestAccuracy.R  accuracy vs dataset characteristics -> output/accuracy/
-#   07_plotSignificantEffects.R   figure of the significant effects (step 5 style)
+#   07_plotSamplingEffects.R   accuracy by organism and sampling (as step 5's
+#                              8-PlotSignificantEffects.R)
+#   08_plotParameterEffects.R  accuracy by run setting (as step 5's
+#                              9-PlotParameterEffects.R)
+#   09_plotExtraTests.R        bird-only tests
 #
 # Each step skips work that is already done (finished runs), so this can be
 # re-run after an interruption. Settings live at the top of each script.
 #
 # Usage: from RStudio (source the file) or
 #   Rscript 6-GroundTruthTesting/scripts/00_runAll.R
+
+if (!exists("gt_workers")) gt_workers <- 1L   # parallel workers for 04 (e.g. 16 on the Ubuntu workstation)
 
 gt_scripts_dir <- local({
   f <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
@@ -24,7 +31,7 @@ gt_scripts_dir <- local({
 
 for (s in c("01_runBirdGroups.R", "02_compareBirdGamma.R", "03_buildBirdTestInputs.R",
             "04_runBirdTests.R", "05_compareBirdTests.R", "06_analyseBirdTestAccuracy.R",
-            "07_plotSignificantEffects.R")) {
+            "07_plotSamplingEffects.R", "08_plotParameterEffects.R", "09_plotExtraTests.R")) {
   message("\n######## ", s, " ########")
   # Each step finds utils/ from --file= or the RStudio editor, which both point
   # at this folder when 00_runAll.R is the script being run.
