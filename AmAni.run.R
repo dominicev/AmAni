@@ -304,7 +304,9 @@ run_animal_model("butterflies", clean = FALSE, redo = FALSE,
                  fix_taxon_names = FALSE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
-                 data_file = "data/butterflies/0059395-260226173443078_cleaned_taxaFixed.csv")
+                 # 2026-12-23: butterfly-family download (10.15468/dl.pnxxr4). The file used
+                 # before (0059395) is all Lepidoptera. Re-run with redo = TRUE.
+                 data_file = "data/butterflies/0078048-260226173443078_cleaned_taxaFixed.csv")
 print("=== Completed run_animal_model: butterflies ===")
 
 # --- Free memory between organisms ---

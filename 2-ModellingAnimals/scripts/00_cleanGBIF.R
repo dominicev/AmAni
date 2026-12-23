@@ -170,7 +170,7 @@ clean_gbif <- function(
   #    Trailing numeric morphotype suffixes like "Aus bus 1" are intentionally kept —
   #    none of these patterns match a trailing number.
   bad_pattern <- paste0(
-    "\\b(sp\\.|spp\\.|cf\\.|aff\\.|nr\\.)\\b",  # original undetermined epithets
+    "\\b(sp|spp|cf|aff|nr)\\.",                  # undetermined epithets (no \\b after the period: it fails before a space)
     "|\\bsp$",                                    # bare "sp" at end of name
     "|\\bagg\\.?\\b",                             # aggregation (agg / agg.)
     "|\\bsensu\\s+lato\\b",                       # sensu lato (full form)
