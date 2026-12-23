@@ -228,7 +228,7 @@ dev.off()
 
 # Now plot the distribution of morphotypes and number of grids cells they occur in
 # Step 1: Count unique grid cells per morphotype
-#file_path<-"C:\\Users\\dominice\\OneDrive - University of Illinois - Urbana\\Projects\\Peruvian Blattodea\\Cockroaches in a coal mine\\AmAni\\2-ModellingAnimals\\data\\DarwinCoreAnimalOccurences.8-1-2026.xlsx"
+#file_path<-"data/DarwinCoreAnimalOccurences.8-1-2026.xlsx"
 #animal_grid<-
 
 animal_grid<-rename_grid_id(animal_grid) #this function is defined in rawEndemismCalculator.R

@@ -12,25 +12,41 @@
 # the original run; only output_root is redirected.
 #
 # Run on Ubuntu (no RStudio):
-#   cd ~/Desktop/AmAni && nohup setsid Rscript AmAni.test.plantFill_squamata.R \
+#   cd <project folder> && nohup setsid Rscript AmAni.test.plantFill_squamata.R \
 #     > ~/AmAni_runs/plantFill_squamata.log 2>&1 < /dev/null &
 
-setwd("~/Desktop/AmAni")
-TEST_ROOT <- file.path(normalizePath("~/Desktop/AmAni"), "output_plantFillTest")
+find_amani_root <- function() {
+  # Looks for the folder holding AmAni.manager.R, going up from: this script
+  # (Rscript), the open script (RStudio), then the working directory.
+  starts <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+  if (requireNamespace("rstudioapi", quietly = TRUE) && rstudioapi::isAvailable()) {
+    starts <- c(starts, tryCatch(rstudioapi::getSourceEditorContext()$path,
+                                 error = function(e) NULL))
+  }
+  starts <- starts[nzchar(starts)]
+  for (d in c(dirname(normalizePath(starts, mustWork = FALSE)), getwd())) {
+    while (!file.exists(file.path(d, "AmAni.manager.R")) && dirname(d) != d) d <- dirname(d)
+    if (file.exists(file.path(d, "AmAni.manager.R"))) return(normalizePath(d, winslash = "/"))
+  }
+  stop("AmAni project folder not found: open this script from the project, or setwd() to it.")
+}
+AMANI_ROOT <- find_amani_root()
+setwd(AMANI_ROOT)
+TEST_ROOT <- file.path(AMANI_ROOT, "output_plantFillTest")
 
 .load_manager <- function() {
-  # AmAni.manager.R gets project_root from RStudio; substitute a fixed path.
+  # AmAni.manager.R gets project_root from RStudio; substitute the folder found above.
   src <- readLines("AmAni.manager.R")
   old <- "project_root <- dirname(rstudioapi::getSourceEditorContext()$path)"
   hit <- trimws(src) == old
   stopifnot(sum(hit) == 1)
-  src[hit] <- 'project_root <- normalizePath("~/Desktop/AmAni")'
+  src[hit] <- 'project_root <- AMANI_ROOT'
   eval(parse(text = src), envir = .GlobalEnv)
 }
 .fresh <- function(variant) {
-  keep <- c("TEST_ROOT", ".load_manager", ".fresh", ".step", "results", "variant", "fp", "r")
+  keep <- c("AMANI_ROOT", "TEST_ROOT", ".load_manager", ".fresh", ".step", "results", "variant", "fp", "r")
   rm(list = setdiff(ls(envir = .GlobalEnv, all.names = TRUE), keep), envir = .GlobalEnv)
-  gc(full = TRUE); setwd("~/Desktop/AmAni"); .load_manager()
+  gc(full = TRUE); setwd(AMANI_ROOT); .load_manager()
   assign("coresNow", 55, envir = .GlobalEnv)
   # Redirect all organism output to the test tree for this variant
   assign("output_root", file.path(TEST_ROOT, variant), envir = .GlobalEnv)

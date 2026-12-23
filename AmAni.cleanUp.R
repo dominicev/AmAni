@@ -12,13 +12,29 @@ library(fs)
 
 ## ---- Working directory -----------------------------------------------------
 
-setwd("~/Desktop/AmAni")
+# Works in RStudio and Rscript, on Ubuntu and Windows
+find_amani_root <- function() {
+  # Looks for the folder holding AmAni.manager.R, going up from: this script
+  # (Rscript), the open script (RStudio), then the working directory.
+  starts <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+  if (requireNamespace("rstudioapi", quietly = TRUE) && rstudioapi::isAvailable()) {
+    starts <- c(starts, tryCatch(rstudioapi::getSourceEditorContext()$path,
+                                 error = function(e) NULL))
+  }
+  starts <- starts[nzchar(starts)]
+  for (d in c(dirname(normalizePath(starts, mustWork = FALSE)), getwd())) {
+    while (!file.exists(file.path(d, "AmAni.manager.R")) && dirname(d) != d) d <- dirname(d)
+    if (file.exists(file.path(d, "AmAni.manager.R"))) return(normalizePath(d, winslash = "/"))
+  }
+  stop("AmAni project folder not found: open this script from the project, or setwd() to it.")
+}
+setwd(find_amani_root())
 getwd()
 
 ## ---- Helpers ---------------------------------------------------------------
 
-# Summarize space usage of the main output/input folders (recursive contents,
-# via `du`; falls back to NA if a dir is missing or du fails)
+# Summarize space usage of the main output/input folders (recursive contents;
+# folders that do not exist are left out)
 size_report <- function(dirs = c("output", "p_output", "sim_output",
                                  "archive", "0-CuratingPlantData",
                                  "1-FilteringPlantData", "2-ModellingAnimals",
@@ -26,9 +42,8 @@ size_report <- function(dirs = c("output", "p_output", "sim_output",
                                  "5-SensitivityTesting")) {
   dirs <- dirs[fs::dir_exists(dirs)]
   bytes <- vapply(dirs, function(d) {
-    out <- suppressWarnings(system2("du", c("-sb", "--", shQuote(d)),
-                                    stdout = TRUE, stderr = FALSE))
-    if (length(out)) as.numeric(sub("\t.*", "", out[1])) else NA_real_
+    sum(file.size(list.files(d, recursive = TRUE, all.files = TRUE, full.names = TRUE)),
+        na.rm = TRUE)
   }, numeric(1))
   out <- data.frame(dir = dirs, size_GB = round(bytes / 1e9, 2))
   out[order(-out$size_GB), ]

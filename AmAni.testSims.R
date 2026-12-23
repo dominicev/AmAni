@@ -545,7 +545,7 @@ p2 <- ggplot(plot_data2, aes(x = scenario_label, y = value, fill = metric)) +
   )
 
 # ── PDF output ────────────────────────────────────────────────────────────────
-pdf_dir  <- "C:/Users/dominice/OneDrive - University of Illinois - Urbana/Projects/Peruvian Blattodea/Cockroaches in a coal mine/AmAni/5-SensitivityTesting/results"
+pdf_dir  <- "./5-SensitivityTesting/results"
 pdf_path <- file.path(pdf_dir, paste0("sensitivity_plots_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".pdf"))
 
 pdf(pdf_path, width = 20, height = 8)

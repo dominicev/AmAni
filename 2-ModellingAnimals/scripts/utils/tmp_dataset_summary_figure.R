@@ -155,7 +155,7 @@ if (identical(environment(), globalenv())) {
   fig <- build_dataset_summary_figure(thresholds, counts, dists)
   print(fig)
 
-  #out_pdf <- "/home/dominice/Desktop/AmAni/output/odonata/animal_model/dataset_summary_figure.pdf"
+  #out_pdf <- "output/odonata/animal_model/dataset_summary_figure.pdf"
   #ggsave(out_pdf, fig, width = 10, height = 10)
   message("Saved: ", out_pdf)
 }
