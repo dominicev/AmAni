@@ -14,7 +14,7 @@
 #
 # Parallel: with gt_workers > 1 this script starts gt_workers Rscript worker
 # processes (each runs every gt_workers-th row, own log
-# output/run_log_birdTests_w<k>.txt) and waits for them. Separate processes, not
+# output/logs/run_log_birdTests_w<k>.txt) and waits for them. Separate processes, not
 # forks, because run_animal_model() works through global state and setwd().
 #
 # Output: 6-GroundTruthTesting/output/tests/<test_id>/animal_model/
@@ -50,6 +50,8 @@ local({
 })
 gt_root  <- gt_project_root()
 gt_out   <- file.path(gt_root, "6-GroundTruthTesting", "output")
+gt_logs  <- file.path(gt_out, "logs")
+dir.create(gt_logs, recursive = TRUE, showWarnings = FALSE)
 design_file <- file.path(gt_out, "bird_test_design.csv")
 if (!file.exists(design_file)) stop("Run 03_buildBirdTestInputs.R first: ", design_file, " not found.")
 design <- read.csv(design_file, stringsAsFactors = FALSE)
@@ -64,11 +66,11 @@ if (is.na(gt_worker_id) && gt_workers > 1) {
   message("Starting ", gt_workers, " workers for ", nrow(design), " tests ...")
   for (k in seq_len(gt_workers)) {
     system2(rscript, c(shQuote(gt_this_script), paste0("--worker=", k), paste0("--workers=", gt_workers)),
-            stdout = file.path(gt_out, sprintf("run_birdTests_w%d.console.txt", k)),
-            stderr = file.path(gt_out, sprintf("run_birdTests_w%d.console.txt", k)), wait = FALSE)
+            stdout = file.path(gt_logs, sprintf("run_birdTests_w%d.console.txt", k)),
+            stderr = file.path(gt_logs, sprintf("run_birdTests_w%d.console.txt", k)), wait = FALSE)
   }
   while (!all(file.exists(done_files))) Sys.sleep(20)
-  message("All ", gt_workers, " workers finished (logs: output/run_log_birdTests_w*.txt)")
+  message("All ", gt_workers, " workers finished (logs: output/logs/run_log_birdTests_w*.txt)")
 } else {
 
 # ── Worker (or single process): run its share of the rows ───────────────────────
@@ -85,7 +87,7 @@ output_root_main <- output_root
 output_root      <- file.path(gt_out, "tests")
 dir.create(output_root, recursive = TRUE, showWarnings = FALSE)
 
-run_log <- file.path(gt_out, if (is.na(gt_worker_id)) "run_log_birdTests.txt" else
+run_log <- file.path(gt_logs, if (is.na(gt_worker_id)) "run_log_birdTests.txt" else
   sprintf("run_log_birdTests_w%d.txt", gt_worker_id))
 log_line <- function(...) {
   line <- paste0(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "  ", ...)

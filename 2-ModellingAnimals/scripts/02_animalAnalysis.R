@@ -58,7 +58,8 @@ if (use_plant_side) message("COUNT-ONLY MODE: plant-side inputs taken from the p
 skip_plant_ci <- count_only && !isTRUE(get0(".amani_estimateBounds", envir = .GlobalEnv, ifnotfound = TRUE))
 
 plot_data_dir <- file.path(output_folder, "plot_data")
-dir.create(plot_data_dir, showWarnings = FALSE, recursive = TRUE)
+# Count-only runs save no plot data, so they only get the output folder itself
+dir.create(if (count_only) output_folder else plot_data_dir, showWarnings = FALSE, recursive = TRUE)
 
 #### Write dataset summary report (pre- and post-filter) ####
 # This captures key stats about the data before and after cell filtering,
@@ -1253,13 +1254,11 @@ simulated_occurrence_sf_TOEXPORT <-
   st_as_sf()
 head(simulated_occurrence_sf_TOEXPORT)
 
-timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
-output_filename <- paste0("simulatedOccurencesForAnimal.", timestamp, ".csv")
-output_path <- file.path(output_folder, output_filename)
-write.csv(simulated_occurrence_sf_TOEXPORT, output_path, row.names = FALSE)
+# Saved as RDS only: every downstream script reads the .rds, and a CSV of the
+# same table is many times larger (up to 25 GB per run).
 saveRDS(simulated_occurrence_sf_TOEXPORT, paste0(output_folder,"/simulatedOccurencesForAnimal.rds"))
 
-print("...Simulated species with spatial geometry exported to CSV and RData (see...simulatedOccurencesForAnimal...files)")
+print("...Simulated species with spatial geometry exported to simulatedOccurencesForAnimal.rds")
 
 
 gammaRichnessEst<-length(unique(simulated_occurrence_df$scientificName))

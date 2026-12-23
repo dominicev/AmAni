@@ -84,7 +84,10 @@ nrow(all_patches)
 # Before any deduplication, check whether the largest patches are physically
 # truncated by the extraction window.  For each of the top N patches (by area),
 # load the actual polygon from the .gpkg file and test whether it intersects
-# the window's boundary rectangle (derived from the .tif extent).
+# the window's boundary rectangle.
+# The polygons were removed on 2026-12-23 to save space, so this check now
+# reads its saved result (output/truncation_check_top20.csv). It is recomputed
+# only if the polygons exist again (extract_patch_metrics(save_spatial = TRUE)).
 #
 # RESULT (2026-03-20, run on 9,376 boundary-filtered patches):
 #   Of the 20 largest patches, only 2 touch their window edge:
@@ -103,30 +106,34 @@ nrow(all_patches)
 library(terra)
 library(sf)
 
-# Read TIF extents for every window that produced output
-tif_files_trunc <- list.files(
-  "output/deforestTileOutStats/",
-  pattern = "^w[0-9]+\\.patches_filtered\\.tif$",
-  full.names = TRUE
-)
-
-tif_ext_trunc <- lapply(tif_files_trunc, function(f) {
-  wid <- as.integer(gsub("^w|\\.patches_filtered\\.tif$", "", basename(f)))
-  r <- rast(f)
-  e <- ext(r)
-  rm(r)
-  data.frame(window_id = wid,
-             tif_xmin = e$xmin, tif_xmax = e$xmax,
-             tif_ymin = e$ymin, tif_ymax = e$ymax)
-})
-tif_ext_trunc <- do.call(rbind, tif_ext_trunc)
-gc(verbose = FALSE)
+# Geographic extent of every window that produced output. The extents of the
+# 2026 run are in output/window_extents.csv (read from the window rasters before
+# those were removed); windows extracted since then have their own
+# w{id}.window_extent.csv, which takes precedence.
+read_window_extents <- function(combined = "output/window_extents.csv",
+                                tile_dir = "output/deforestTileOutStats/") {
+  own <- list.files(tile_dir, pattern = "^w[0-9]+\\.window_extent\\.csv$", full.names = TRUE)
+  out <- do.call(rbind, lapply(c(own, combined[file.exists(combined)]), read.csv))
+  if (is.null(out)) stop("No window extents found (", combined, ")")
+  out <- out[!duplicated(out$window_id), ]
+  out[order(out$window_id), ]
+}
+tif_ext_trunc <- read_window_extents()
+missing_ext <- setdiff(all_patches$window_id, tif_ext_trunc$window_id)
+if (length(missing_ext) > 0) {
+  stop("No extent for window(s): ", paste(head(missing_ext, 10), collapse = ", "))
+}
 
 # Identify the N largest patches (by area) across all windows
 n_check <- 20
 top_patches <- all_patches[order(-all_patches$area_km2), ]
 top_patches <- top_patches[!duplicated(top_patches[, c("centroid_x", "centroid_y")]), ]
 top_patches <- head(top_patches, n_check)
+
+trunc_file <- "output/truncation_check_top20.csv"
+have_polygons <- all(file.exists(file.path("output/deforestTileOutStats",
+                                           paste0("w", top_patches$window_id, ".patch_polygons.gpkg"))))
+if (have_polygons) {
 
 # For each, load the polygon and test for edge contact
 trunc_results <- lapply(seq_len(nrow(top_patches)), function(i) {
@@ -160,6 +167,16 @@ trunc_results <- lapply(seq_len(nrow(top_patches)), function(i) {
 })
 
 trunc_df <- do.call(rbind, trunc_results)
+write.csv(trunc_df, trunc_file, row.names = FALSE)
+
+} else {
+  trunc_df <- read.csv(trunc_file)
+  if (!setequal(paste(trunc_df$window_id, trunc_df$patch_id),
+                paste(top_patches$window_id, top_patches$patch_id))) {
+    warning("The largest patches have changed since ", trunc_file, " was made; ",
+            "re-extract those windows with save_spatial = TRUE to repeat this check.")
+  }
+}
 
 cat("\n=== Truncation check: top", n_check, "largest patches ===\n")
 print(trunc_df)
@@ -247,8 +264,8 @@ print(paste0("The total proprtion of patches exactly sampled more than once is:"
 # IMPORTANT: The window-ID-to-grid-position mapping from the original run
 # (windows 1–2430) was lost due to a code version change.  Rather than
 # reconstructing the grid from expand.grid() (which gives wrong IDs for
-# the original run), we read the ACTUAL geographic extent of each window
-# directly from its output .tif file.  This bypasses the ID mapping issue
+# the original run), we use the ACTUAL geographic extent of each window, as
+# recorded from its output raster (see read_window_extents() above).  This bypasses the ID mapping issue
 # entirely and works for both the original and resume runs.
 #
 # Edge windows (those whose extent aligns with the raster boundary) get
@@ -286,30 +303,14 @@ margin_y <- margin_row * res_y   # margin in degrees latitude
 cat("Margin to trim:", round(margin_x, 4), "deg lon,",
     round(margin_y, 4), "deg lat\n")
 
-# ---- Read actual window extents from output TIF files ---------------------
-# Each window's .patches_filtered.tif carries its true geographic extent,
+# ---- Actual window extents ------------------------------------------------
+# These are the true geographic extents of the extracted windows,
 # bypassing any window-ID-to-grid-position mapping issues.
-tif_files <- list.files(
-  "output/deforestTileOutStats/",
-  pattern = "^w[0-9]+\\.patches_filtered\\.tif$",
-  full.names = TRUE
-)
+tif_ext_df <- tif_ext_trunc
 
-tif_extents <- lapply(tif_files, function(f) {
-  wid <- as.integer(gsub("^w|\\.patches_filtered\\.tif$", "", basename(f)))
-  r <- rast(f)
-  e <- ext(r)
-  rm(r)
-  data.frame(window_id = wid,
-             tif_xmin = e$xmin, tif_xmax = e$xmax,
-             tif_ymin = e$ymin, tif_ymax = e$ymax)
-})
-tif_ext_df <- do.call(rbind, tif_extents)
-gc(verbose = FALSE)
+cat("Window extents loaded:", nrow(tif_ext_df), "windows\n")
 
-cat("TIF extents extracted:", nrow(tif_ext_df), "windows\n")
-
-# ---- Compute core zone for each window from its TIF extent ----------------
+# ---- Compute core zone for each window from its extent --------------------
 # Edge tolerance: if a window edge is within 2 pixels of the raster edge,
 # treat it as an edge window (no margin trimmed on that side).
 edge_tol_x <- res_x * 2

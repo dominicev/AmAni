@@ -275,11 +275,9 @@ apply_unzipped_copies <- function(plan, dry_run = TRUE) {
   invisible(del)
 }
 
-## Future: convert large simulated range CSVs to a more efficient format -------
-## The simulatedOccurencesForAnimal.*.csv files (~166 GB across output/, plus
-## ~43 GB of sim CSVs in p_output/ and sim_output/) should eventually be
-## converted to Parquet (arrow) or compressed CSV (.csv.gz / .csv.zst).
-## Not done yet: the current files stay CSV until downstream readers are updated.
+## Simulated range CSVs --------------------------------------------------------
+## The simulatedOccurencesForAnimal.*.csv files were deleted on 2026-12-23 and
+## 02_animalAnalysis.R no longer writes them; the .rds holds the same table.
 
 ## ---- Run steps one at a time ----------------------------------------------
 ## size_report()

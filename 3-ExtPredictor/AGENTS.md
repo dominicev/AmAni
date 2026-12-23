@@ -77,7 +77,7 @@ so paths are relative to the root: `data/def_00_20.tif`, `output/deforestTileOut
 - Cleans stale output files before writing new ones
 
 ### Subroutine
-- **`scripts/utils/calcPatchStat.sub.R`** — defines `extract_patch_metrics()`. Supports `"random"` and `"deterministic"` sampling methods. For each window: crops the raster, applies erosion→dilation morphology as a mask, labels patches, filters by minimum area (default 5 km² = 5e6 m²), computes metrics, writes CSV + GeoTIFF + GeoPackage + `.done` flag.
+- **`scripts/utils/calcPatchStat.sub.R`** — defines `extract_patch_metrics()`. Supports `"random"` and `"deterministic"` sampling methods. For each window: crops the raster, applies erosion→dilation morphology as a mask, labels patches, filters by minimum area (default 5 km² = 5e6 m²), computes metrics, writes metrics CSV + extent CSV + `.done` flag (and GeoTIFF + GeoPackage if `save_spatial = TRUE`).
 - **Parameters**: `output_id` (file naming prefix, defaults to `seed` for backward compatibility), `seed` (RNG seed, random method only), `method` ("random" or "deterministic").
 
 ## Deterministic Grid Configuration
@@ -94,9 +94,10 @@ so paths are relative to the root: `data/def_00_20.tif`, `output/deforestTileOut
 - `output/deforestTileOutStats/` — deterministic run outputs
   - `w{id}.done` — completion flag (exists even if no patches found)
   - `w{id}.patch_metrics.csv` — patch metrics table (only if patches met threshold)
-  - `w{id}.patches_filtered.tif` — filtered patch raster
-  - `w{id}.patch_polygons.gpkg` — patch polygons
-  - Also contains ~487 non-`w`-prefixed files from an earlier random sampling run (legacy)
+  - `w{id}.window_extent.csv` — window extent (windows extracted after 2026-12-23)
+  - `w{id}.patches_filtered.tif`, `w{id}.patch_polygons.gpkg` — patch raster and polygons, written only with `save_spatial = TRUE`. Those of the 2026 run were removed on 2026-12-23
+- `output/window_extents.csv` — extents of the 1,005 windows with patches, taken from the removed rasters. **Do not delete**: the only record of where windows 1–2430 lie (Known Issue 3)
+- `output/truncation_check_top20.csv` — saved result of the window-edge check, which needed the polygons
 - `output/deforestTileOutStats2/` — output from single random-method test call (5 files, not part of main analysis)
 
 ## Completion Status (as of 2026-03-20)
@@ -112,8 +113,10 @@ Spatial coverage was verified by checking all deforested sample points (0.25° g
 
 1. **Window size mismatch**: Grid spacing assumes 4500-cell windows but extraction uses 4000. This reduces overlap from 50% to 44% but does NOT create coverage gaps (confirmed: edge strips are all NA).
 2. **Legacy output files**: ~487 non-`w`-prefixed files in `output/deforestTileOutStats/` from prior random sampling run. Should be cleaned up or moved to archive.
-3. **Window-ID mapping discrepancy**: The original run (windows 1–2430, on Ubuntu) used a code version whose `expand.grid()` ordering (or grid construction) differs from the current `scripts/01_prep_deforestation.R`. As a result, the `window_id` embedded in CSV/TIF filenames for windows 1–2430 does **not** correspond to the grid positions reconstructed by the current `expand.grid(start_row, start_col)` call. The resume run (windows 2431–3630) used the current code and has correct ID-to-position mapping. **Workaround in `03_assess_patches.R`**: instead of reconstructing the grid from `expand.grid()`, the script reads each window's actual geographic extent from its output `.tif` file (`w{id}.patches_filtered.tif`), which is immune to the ID ordering issue. This is critical for the boundary-based deduplication to work correctly.
+3. **Window-ID mapping discrepancy**: The original run (windows 1–2430, on Ubuntu) used a code version whose `expand.grid()` ordering (or grid construction) differs from the current `scripts/01_prep_deforestation.R`. As a result, the `window_id` embedded in CSV/TIF filenames for windows 1–2430 does **not** correspond to the grid positions reconstructed by the current `expand.grid(start_row, start_col)` call. The resume run (windows 2431–3630) used the current code and has correct ID-to-position mapping. **Workaround in `03_assess_patches.R`**: instead of reconstructing the grid from `expand.grid()`, the script reads each window's actual geographic extent from `output/window_extents.csv` (recorded from the output rasters), which is immune to the ID ordering issue. This is critical for the boundary-based deduplication to work correctly.
 4. **Morphology naming**: The `apply_morph` parameter in `extract_patch_metrics()` controls only an *additional* dilation step (patch merging). The initial erosion→dilation noise-filter mask always runs unconditionally. The parameter name is misleading but the behavior is intentional.
+
+5. **Repeated patches in the boundary-filtered set (found 2026-12-23, not fixed)**: windows 1–2430 were extracted at 5500×5500 cells (step ~2,732), not 4000×4000, but `03_assess_patches.R` trims every window as if it were 4000. Core zones therefore overlap: 8,386 of the 9,376 "boundary-filtered" patches lie in 2–5 core zones, and at least 3,682 of them (118,083 of 256,825 km²) are near-identical repeats from another window.
 
 ## Resource Settings (conservative, to avoid crashes)
 

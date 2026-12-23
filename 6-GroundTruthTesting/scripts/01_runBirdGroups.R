@@ -56,7 +56,9 @@ dir.create(output_root, recursive = TRUE, showWarnings = FALSE)
 runs <- gt_bird_runs()
 if (!is.null(gt_only)) runs <- runs[runs$organism %in% gt_only, ]
 
-run_log <- file.path(gt_root, "6-GroundTruthTesting", "output", "run_log_birdGroups.txt")
+log_dir <- file.path(gt_root, "6-GroundTruthTesting", "output", "logs")
+dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+run_log <- file.path(log_dir, "run_log_birdGroups.txt")
 log_line <- function(...) {
   line <- paste0(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "  ", ...)
   message(line); cat(line, "\n", file = run_log, append = TRUE)

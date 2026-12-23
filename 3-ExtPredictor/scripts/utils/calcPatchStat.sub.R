@@ -30,7 +30,8 @@ extract_patch_metrics <- function(
     small_patch_threshold = 50, # numeric: remove patches smaller than this many cells BEFORE morphology
     method = "random",          # character: "random" or "deterministic" sampling method
     start_row = NULL,           # numeric: starting row for deterministic method (required if method = "deterministic")
-    start_col = NULL            # numeric: starting column for deterministic method (required if method = "deterministic")
+    start_col = NULL,           # numeric: starting column for deterministic method (required if method = "deterministic")
+    save_spatial = FALSE        # logical: also write the patch raster (.tif) and polygons (.gpkg), ~4 MB per window
 ) {
   # validate method parameter
   if (!method %in% c("random", "deterministic")) {
@@ -149,7 +150,7 @@ extract_patch_metrics <- function(
       w = kernel_erode,
       fun = min,              # contract to minimum value in neighborhood
       na.rm = FALSE,
-      NAonly = FALSE,
+      na.policy = "all",
       filename = temp_eroded,
       overwrite = TRUE,
       wopt = list(datatype = "INT1U", gdal = c("COMPRESS=DEFLATE"))
@@ -173,7 +174,7 @@ extract_patch_metrics <- function(
       w = kernel_dilate,
       fun = max,              # expand to maximum value in neighborhood
       na.rm = TRUE,
-      NAonly = FALSE,
+      na.policy = "all",
       filename = temp_dilated,
       overwrite = TRUE,
       wopt = list(datatype = "INT1U", gdal = c("COMPRESS=DEFLATE"))
@@ -233,7 +234,7 @@ extract_patch_metrics <- function(
       w = kernel_dilate,
       fun = max,              # expand to max value in neighborhood
       na.rm = TRUE,
-      NAonly = TRUE,
+      na.policy = "only",
       filename = temp_inflated,
       overwrite = TRUE,
       wopt = list(datatype = "INT1U", gdal = c("COMPRESS=DEFLATE"))
@@ -396,19 +397,36 @@ extract_patch_metrics <- function(
   )
 
   
-  # write filtered patch raster to disk for reproducibility
-  writeRaster(
-    patches_filt,
-    filename = file.path(out_dir, paste0("w", as.character(output_id),".patches_filtered.tif")),
-    overwrite = TRUE
+  # write the window's geographic extent; 03_assess_patches.R needs it to
+  # remove patches counted twice where windows overlap
+  win_ext <- ext(patches_filt)
+  write.csv(
+    data.frame(
+      window_id = output_id,
+      tif_xmin  = formatC(win_ext$xmin, digits = 17, format = "g"),
+      tif_xmax  = formatC(win_ext$xmax, digits = 17, format = "g"),
+      tif_ymin  = formatC(win_ext$ymin, digits = 17, format = "g"),
+      tif_ymax  = formatC(win_ext$ymax, digits = 17, format = "g")
+    ),
+    file = file.path(out_dir, paste0("w", as.character(output_id), ".window_extent.csv")),
+    row.names = FALSE, quote = FALSE
   )
   
-  # write patch polygons to disk as a GeoPackage
-  writeVector(
-    patch_poly,
-    filename = file.path(out_dir, paste0("w", as.character(output_id),".patch_polygons.gpkg")),
-    overwrite = TRUE
-  )
+  if (save_spatial) {
+    # write filtered patch raster to disk
+    writeRaster(
+      patches_filt,
+      filename = file.path(out_dir, paste0("w", as.character(output_id),".patches_filtered.tif")),
+      overwrite = TRUE
+    )
+    
+    # write patch polygons to disk as a GeoPackage
+    writeVector(
+      patch_poly,
+      filename = file.path(out_dir, paste0("w", as.character(output_id),".patch_polygons.gpkg")),
+      overwrite = TRUE
+    )
+  }
   
   # write a small completion flag to signal a fully successful run
   # this prevents partially written outputs from being treated as valid
