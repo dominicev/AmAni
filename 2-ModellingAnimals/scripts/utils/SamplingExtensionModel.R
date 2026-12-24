@@ -10,11 +10,15 @@ source(file.path(project_root, "2-ModellingAnimals", "scripts", "utils", "comput
 # extend_richness_from_sampling_predict()
 # -----------------------------------------------------------------------------
 # Ported from 5-SensitivityTesting/scripts/7-PredictiveModel.R (Section 4e).
-# Predicts the SIGNED proportional error of a richness estimate from observable
-# sampling characteristics, then converts it to a completed ("full") gamma
-# richness (predictors + partialGamma in, completed richness out). The signed
-# error, signed_prop_error = (estimate - true) / true, distinguishes over- from
-# under-estimates and inverts as fullGamma = partialGamma / (1 + signed error).
+# Predicts the error of a richness estimate from observable sampling
+# characteristics, then converts it to a completed ("full") gamma richness
+# (predictors + partialGamma in, completed richness out).
+#   Response (since 2026-12-24): log_ratio_error = log(estimate / true), so
+#   fullGamma = partialGamma / exp(log_ratio_error): always defined and positive.
+#   Before, it was signed_prop_error = (estimate - true) / true, whose inversion
+#   partialGamma / (1 + error) explodes as the predicted error nears -1. The
+#   prediction is still RETURNED as signed_prop_error = exp(log ratio) - 1, so
+#   reports and the scripts that parse them keep their meaning.
 #
 #   * Predictors are supplied in NATURAL units (not pre-scaled). The function
 #     standardizes them internally using the training mean/sd from
@@ -27,7 +31,7 @@ source(file.path(project_root, "2-ModellingAnimals", "scripts", "utils", "comput
 #
 # Requires (loaded once below; paths are relative to the PROJECT ROOT, matching
 # the p_model load at the top of this file):
-#   5-SensitivityTesting/results/p_model_signed.rds
+#   5-SensitivityTesting/results/p_model_log_ratio.rds
 #   5-SensitivityTesting/results/p_model_scale_params.csv
 #   5-SensitivityTesting/results/p_df_analysis_predictions.csv  (extrapolation ranges;
 #     used because pred_ranges is not exported by 7-PredictiveModel.R)
@@ -57,8 +61,14 @@ source(file.path(project_root, "2-ModellingAnimals", "scripts", "utils", "comput
 
 .p_results_dir <- file.path(project_root, "5-SensitivityTesting", "results")
 p_model_final  <- readRDS(file.path(.p_results_dir, "p_model_final.rds"))
-# Signed-error models (Section 4e): used for the completed-richness inversion.
-p_model_signed <- readRDS(file.path(.p_results_dir, "p_model_signed.rds"))
+# Log-ratio models (Section 4e): used for the completed-richness inversion.
+p_model_log_ratio <- readRDS(file.path(.p_results_dir, "p_model_log_ratio.rds"))
+# Guard: coefficients fitted to another response would be inverted wrongly
+.p_response <- vapply(p_model_log_ratio, function(f) all.vars(stats::formula(f))[1], character(1))
+if (!all(.p_response == "log_ratio_error")) {
+  stop("p_model_log_ratio.rds holds models of '", paste(unique(.p_response), collapse = "', '"),
+       "', expected 'log_ratio_error'. Rerun 5-SensitivityTesting/scripts/7-PredictiveModel.R.")
+}
 p_scale_params <- read.csv(file.path(.p_results_dir, "p_model_scale_params.csv"),
                            stringsAsFactors = FALSE)
 p_train_data   <- as.data.frame(
@@ -84,7 +94,7 @@ extend_richness_from_sampling <- function(
 
   interval <- match.arg(interval)
   fp       <- if (isTRUE(fill_Plants)) "TRUE" else "FALSE"
-  fit      <- p_model_signed[[fp]]
+  fit      <- p_model_log_ratio[[fp]]
   sp       <- p_scale_params[p_scale_params$fill_plants == fp, ]
   ext_ivs  <- sp$iv
   train_fp <- p_train_data[p_train_data$model_fill_plants == fp, ]
@@ -167,27 +177,24 @@ extend_richness_from_sampling <- function(
 
   pr <- predict(fit, newdata = scaled, interval = interval, level = level)
 
-  # Convert the SIGNED proportional error to a completed richness. The signed
-  # model targets signed_prop_error = (estimate - true) / true (Section 4e of
-  # 7-PredictiveModel.R), which inverts to:
-  #   fullGamma = partialGamma / (1 + signed_prop_error).
-  # Negative error -> underestimate (fullGamma > partialGamma); positive ->
-  # overestimate. 1 + error <= 0 implies non-positive true richness -> NA.
+  # Convert the predicted log ratio r = log(estimate / true) to a completed
+  # richness: fullGamma = partialGamma / exp(r) (Section 4e of
+  # 7-PredictiveModel.R). Negative r -> underestimate (fullGamma > partialGamma);
+  # positive -> overestimate. exp(r) > 0, so the result always exists.
   pg      <- rep_len(partialGamma, n_row)
-  to_full <- function(e) {
-    out <- pg / (1 + e)
-    out[!is.finite(out) | (1 + e) <= 0] <- NA_real_
+  to_full <- function(r) {
+    out <- pg / exp(r)
+    out[!is.finite(out)] <- NA_real_
     out
   }
   full_fit <- to_full(pr[, "fit"])
-  # fullGamma decreases in signed error, so the upper error bound gives the
-  # lower richness bound and vice versa. A lower error bound <= -1 means an
-  # unbounded richness: the upper bound is NA (treated as infinite below).
+  # fullGamma decreases in r, so the upper error bound gives the lower richness
+  # bound and vice versa.
   full_lwr <- to_full(pr[, "upr"])
   full_upr <- to_full(pr[, "lwr"])
 
   # --- Constrain interval bounds ----------------------------------------------
-  # (1) The bounds are NOT floored at partialGamma here. The signed model can
+  # (1) The bounds are NOT floored at partialGamma here. The model can
   #     predict that the surrogate OVERestimates (fullGamma < partialGamma), so
   #     a partialGamma floor put the best estimate below its own lower bound.
   #     The caller (simulateScaledSpeciesRichness) floors the estimate and both
@@ -209,7 +216,8 @@ extend_richness_from_sampling <- function(
   data.frame(
     fill_Plants       = fp,
     partialGamma      = pg,
-    signed_prop_error = round(pr[, "fit"], 4),
+    signed_prop_error = round(expm1(pr[, "fit"]), 4),   # exp(log ratio) - 1
+    log_ratio_error   = round(pr[, "fit"], 4),
     fullGamma         = full_fit,
     fullGamma_lwr     = full_lwr,   # lower richness bound (not floored; caller floors at observed richness)
     fullGamma_upr     = full_upr,   # upper richness bound (<= max(6x pg, fullGamma))

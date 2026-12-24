@@ -22,6 +22,7 @@
 # OUTPUTS
 #   results/p_model_3var.rds             — fitted 3-variable model object
 #   results/p_model_final.rds            — fitted final (extended) model object
+#   results/p_model_log_ratio.rds        — the same models as used on real data (SamplingExtensionModel.R)
 #   results/p_model_coefficients.csv     — coefficient table (original + scaled units)
 #   results/p_model_scale_params.csv     — centering/scaling parameters per predictor
 #   results/p_df_analysis_predictions.csv — training data + model predictions + residuals
@@ -128,15 +129,21 @@
   # bias_prop: signed proportional bias — tells "which direction and how far"
   # signed_prop_error = (best_estimate - true) / true  (= bias_prop - 1):
   #   negative -> the surrogate underestimates, positive -> it overestimates.
-  # Decision (2026-12-16): use signed_prop_error as the primary prediction target.
-  # The model is applied downstream to CORRECT the surrogate estimate
-  # (fullGamma = partialGamma / (1 + signed_prop_error); Section 4e and
-  # 2-ModellingAnimals/scripts/utils/SamplingExtensionModel.R), so predictors are
-  # ranked, selected (stepAIC) and fitted on the signed error itself.
-  # (Before that date predictors were selected on abs_prop_error and the selected
-  #  set was only refit on the signed error in Section 4e.)
+  # log_ratio_error = log(best_estimate / true)  (= log(bias_prop)):
+  #   same sign convention; -0.69 = half the true richness, +0.69 = double.
+  # Decision (2026-12-24): log_ratio_error is the prediction target. The model is
+  # applied downstream to CORRECT the surrogate estimate,
+  #   fullGamma = partialGamma / exp(log_ratio_error)
+  # (Section 4e and 2-ModellingAnimals/scripts/utils/SamplingExtensionModel.R).
+  # From 2026-12-16 until then the target was signed_prop_error, with
+  # fullGamma = partialGamma / (1 + signed_prop_error): that explodes as the
+  # predicted error nears -1 (Mantodea: 237 -> 23,200 species) and has no solution
+  # below it. exp() is always positive, so every prediction gives an estimate.
+  # Predicted errors are reported as proportions, expm1(log_ratio_error).
   df_analysis$signed_prop_error <- df_analysis$bias_prop - 1
-  primary_dv <- "signed_prop_error"
+  if (any(df_analysis$bias_prop <= 0, na.rm = TRUE)) stop("Estimates of zero species have no log ratio.")
+  df_analysis$log_ratio_error   <- log(df_analysis$bias_prop)
+  primary_dv <- "log_ratio_error"
   message("Primary DV: ", primary_dv, "  (range ",
           paste(round(range(df_analysis[[primary_dv]], na.rm = TRUE), 3), collapse = " to "),
           ")")
@@ -187,7 +194,7 @@
                "delta_meanlog_status", "estimate_direction", "organism_group",
                "prop_sites", "sampling_fraction",
                "bias_magn", "bias_prop", "abs_error", "abs_prop_error",
-               "signed_prop_error",
+               "signed_prop_error", "log_ratio_error",
                "fill_plants", "fill_animals", "filter_plant_completeness",
                "fill_interaction", "clustering_label",
                "sample_endemism_min", "sample_endemism_max")
@@ -427,17 +434,14 @@
     message("Saved: ", fname)
   }
 
-  # NOTE: signed_prop_error is bounded below at -1 (an estimate of zero species)
-  # and unbounded above, so it is right-skewed whenever some runs overestimate.
-  # If Q-Q plots show heavy tails or Scale-Location shows a rising trend,
-  # one option is to model the log ratio log(best_estimate / true) in Section 3:
-  #   lm(log1p(signed_prop_error) ~ ...)   (a Gamma GLM no longer applies: the DV is signed)
+  # NOTE: the DV is the log ratio log(best_estimate / true), which is unbounded;
+  # signed_prop_error (the DV until 2026-12-24) was bounded below at -1.
 }
 
 
 ## 2d. 3D visualisation (placeholder — requires plotly or rgl) ----
 # Continuous × continuous × continuous → use plotly response surface.
-# IV1 on x, IV2 on y (the two top-ranked predictors), z = predicted signed_prop_error.
+# IV1 on x, IV2 on y (the two top-ranked predictors), z = predicted log_ratio_error.
 # IV3 (prop_species) shown via colour of observed points and surface sliders.
 # Run this block interactively; static PNG fallback saved for manuscript.
 {
@@ -631,8 +635,6 @@
            width = 10, height = 8, dpi = 150)
   }
 
-  # NOTE: signed_prop_error is bounded below at -1. If diagnostics show strong
-  # heteroscedasticity, refit on log1p(signed_prop_error) and compare.
 }
 
 
@@ -668,8 +670,8 @@
     tbl$plain <- ifelse(
       is.na(sd_iv), "",
       paste0("+1 SD in ", raw_iv, " -> ",
-             round(sm[, "Estimate"] * 100, 2),
-             " pp change in expected ", primary_dv))
+             sprintf("%+.1f", expm1(sm[, "Estimate"]) * 100),
+             "% change in the expected estimate / true ratio"))
     rownames(tbl) <- NULL
     coef_table_list[[fp]] <- tbl
 
@@ -925,7 +927,7 @@ lodo_summary <- function(predictions, apparent_rmse = NULL, signed_error = TRUE,
     lodo_predictions[[fp]] <- cbind(fill_plants = fp, cv$predictions)
     lodo_summaries[[fp]]   <- cbind(fill_plants = fp,
                                     lodo_summary(cv$predictions, apparent_rmse,
-                                                 signed_error = identical(primary_dv, "signed_prop_error")))
+                                                 response = "log_ratio"))
     # How often each predictor survived stepAIC across the folds (selection stability)
     term_freq <- as.data.frame(table(term = cv$terms$term), stringsAsFactors = FALSE)
     names(term_freq)[2] <- "folds_selected"
@@ -985,49 +987,35 @@ lodo_summary <- function(predictions, apparent_rmse = NULL, signed_error = TRUE,
 #   n_uncorrectable             held-out rows with 1 + predicted e <= 0 (these
 #                               are left out of the two columns above)
 # r2_cv and pi_coverage are on each response's own scale.
-# This section only COMPARES. model_final, the exported models and
-# SamplingExtensionModel.R keep using `primary_dv`; adopting the log ratio as the
-# production response would mean changing those as well.
+# Since 2026-12-24 the log ratio is the production response (primary_dv); this
+# section keeps the comparison with the signed error used before.
 {
-  stopifnot(identical(primary_dv, "signed_prop_error"), exists("lodo_predictions"))
-  log_ratio_dv         <- "log_ratio_error"
+  stopifnot(identical(primary_dv, "log_ratio_error"), exists("lodo_predictions"))
+  signed_dv            <- "signed_prop_error"
   response_comparison  <- list()
-  lodo_predictions_log <- list()
   comparison_cols <- c("model", "n_rows", "n_designs", "r2_cv", "pi_coverage",
                        "median_abs_error_uncorrected", "median_abs_error_corrected",
                        "rmse_log_corrected", "n_uncorrectable")
 
   for (fp in fp_levels) {
     dat <- df_ext[[fp]]
-    # log(1 + e) needs 1 + e > 0, i.e. a surrogate estimate above zero
-    usable <- is.finite(dat[[primary_dv]]) & (1 + dat[[primary_dv]]) > 0
-    if (any(!usable)) {
-      message("  fill_plants = ", fp, ": ", sum(!usable),
-              " row(s) with a non-positive estimate left out of BOTH responses.")
-    }
-    dat <- dat[usable, , drop = FALSE]
-    dat[[log_ratio_dv]] <- log1p(dat[[primary_dv]])
-
     message("\n===== Response scale | fill_plants = ", fp, " (", nrow(dat), " rows) =====")
-    full_fit_log <- fit_extension_candidates(dat, log_ratio_dv, ext_ivs, c(IV1, IV2, IV3))
-    cv_log       <- lodo_cv(dat, design_col, log_ratio_dv, ext_ivs, c(IV1, IV2, IV3))
-    lodo_predictions_log[[fp]] <- cbind(fill_plants = fp, response = log_ratio_dv, cv_log$predictions)
-
-    # Signed-error predictions of the same rows, from Section 3e
-    signed_pred <- lodo_predictions[[fp]]
-    signed_pred <- signed_pred[signed_pred$id %in% as.character(dat$input_file), names(cv_log$predictions)]
+    full_fit_signed <- fit_extension_candidates(dat, signed_dv, ext_ivs, c(IV1, IV2, IV3))
+    cv_signed       <- lodo_cv(dat, design_col, signed_dv, ext_ivs, c(IV1, IV2, IV3))
+    # Log-ratio predictions of the same rows, from Section 3e
+    log_pred <- lodo_predictions[[fp]][, names(cv_signed$predictions)]
 
     response_comparison[[fp]] <- rbind(
+      cbind(fill_plants = fp, response = signed_dv,
+            lodo_summary(cv_signed$predictions, response = "signed")[, comparison_cols]),
       cbind(fill_plants = fp, response = primary_dv,
-            lodo_summary(signed_pred, response = "signed")[, comparison_cols]),
-      cbind(fill_plants = fp, response = log_ratio_dv,
-            lodo_summary(cv_log$predictions, response = "log_ratio")[, comparison_cols])
+            lodo_summary(log_pred, response = "log_ratio")[, comparison_cols])
     )
     print(response_comparison[[fp]], digits = 3, row.names = FALSE)
     message("  Predictors stepAIC keeps on all rows - signed error: ",
-            paste(sub("_s$", "", attr(terms(model_final[[fp]]), "term.labels")), collapse = ", "),
+            paste(sub("_s$", "", attr(terms(full_fit_signed$models$MS_step), "term.labels")), collapse = ", "),
             " | log ratio: ",
-            paste(sub("_s$", "", attr(terms(full_fit_log$models$MS_step), "term.labels")), collapse = ", "))
+            paste(sub("_s$", "", attr(terms(model_final[[fp]]), "term.labels")), collapse = ", "))
     final_rows <- response_comparison[[fp]][response_comparison[[fp]]$model == "MS_step", ]
     message("  stepAIC procedure on held-out designs, RMSE of log(corrected / true): ",
             paste0(final_rows$response, " = ", round(final_rows$rmse_log_corrected, 3),
@@ -1101,9 +1089,10 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 
   pr <- predict(fit, newdata = scaled, interval = interval, level = level)
   data.frame(fill_plants = fill_plants,
-             pred_signed_prop_error = round(pr[, "fit"], 4),
-             lwr = round(pr[, "lwr"], 4),
-             upr = round(pr[, "upr"], 4))
+             # predicted on the log-ratio scale, returned as proportional error
+             pred_signed_prop_error = round(expm1(pr[, "fit"]), 4),
+             lwr = round(expm1(pr[, "lwr"]), 4),
+             upr = round(expm1(pr[, "upr"]), 4))
 }
 
 ## 4c. Worked examples ----
@@ -1207,18 +1196,16 @@ predict_missing_prop <- function(newdata, fill_plants = c("FALSE", "TRUE"),
 # predict_missing_prop() centres/scales internally with scale_params_ext, so IVs
 # are passed here in raw (pre-scaling but post-log) units.
 #
-# --- Signed error DV and inverting to a species count -------------------------
-# model_final is fitted directly to the SIGNED proportional error (primary_dv; see
-# SETUP), so predictor selection and the fitted model share one target. (Before
-# 2026-12-16 predictors were selected on abs_prop_error, which cannot separate over-
-# from under-estimates, and only refit on the signed error here.) The target is:
-#     signed_prop_error = (best_estimate - true) / true   (= bias_magn / true).
-# This inverts to:
-#     total_expected = best_estimate / (1 + predicted_signed_prop_error).
-# Negative predicted error -> overestimate (total < best_estimate); positive ->
-# underestimate (total > best_estimate). Because total decreases in the signed
-# error, the LOWER total bound comes from the UPPER error bound and vice versa.
-# Rows implying non-positive true richness (1 + error <= 0) are flagged NA.
+# --- Log-ratio DV and inverting to a species count ----------------------------
+# model_final is fitted to log_ratio_error = log(best_estimate / true) (primary_dv;
+# see SETUP), so predictor selection and the fitted model share one target.
+# Predictions are converted to the proportional error e = exp(log ratio) - 1, and
+#     total_expected = best_estimate / (1 + e) = best_estimate / exp(log ratio).
+# Positive predicted error -> the surrogate overestimates (total < best_estimate);
+# negative -> it underestimates (total > best_estimate). Because total decreases
+# in the error, the LOWER total bound comes from the UPPER error bound and vice
+# versa. 1 + e is always positive, so every run gets a total. Back-transformed
+# from the log scale, the total is a median rather than a mean prediction.
 
 #' Construct completeness summary stats from the sampling design
 #'
@@ -1314,45 +1301,41 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   # Every predictor the models were offered must be present for scaling below.
   stopifnot(all(ext_ivs %in% names(newdata)))
 
-  # model_final already targets the signed proportional error, so this refit is
-  # redundant by construction. It is kept as a consistency check (the DV is
-  # recomputed from bias_magn and the log-scale true richness and must reproduce
-  # model_final exactly) and because SamplingExtensionModel.R loads the object
-  # saved under the name model_signed (p_model_signed.rds).
-  stopifnot(identical(primary_dv, "signed_prop_error"))
-  model_signed <- list()
+  # The models applied to real data by SamplingExtensionModel.R. Refit from the raw
+  # estimate and truth as a consistency check: must reproduce model_final.
+  stopifnot(identical(primary_dv, "log_ratio_error"))
+  model_log_ratio <- list()
   for (fp in fp_levels) {
     train_fp <- df_ext[[fp]]
-    train_fp$signed_prop_error <- train_fp$bias_magn / exp(train_fp$trueSpeciesRichness)
+    train_fp$log_ratio_error <- log(train_fp$best_estimate) - train_fp$trueSpeciesRichness  # truth is stored as log
     rhs   <- attr(terms(model_final[[fp]]), "term.labels")
-    fml_s <- reformulate(rhs, response = "signed_prop_error")
-    model_signed[[fp]] <- lm(fml_s, data = train_fp)
-    # Same DV, predictors and rows as model_final -> coefficients must match.
-    stopifnot(isTRUE(all.equal(coef(model_signed[[fp]]), coef(model_final[[fp]]))))
-    if (verbose) message("Signed model (matches model_final) | fill_plants = ", fp,
+    fml_r <- reformulate(rhs, response = "log_ratio_error")
+    model_log_ratio[[fp]] <- lm(fml_r, data = train_fp)
+    stopifnot(isTRUE(all.equal(coef(model_log_ratio[[fp]]), coef(model_final[[fp]]))))
+    if (verbose) message("Log-ratio model (matches model_final) | fill_plants = ", fp,
                          "  (adj R\u00b2 = ",
-                         round(summary(model_signed[[fp]])$adj.r.squared, 3), ")")
+                         round(summary(model_log_ratio[[fp]])$adj.r.squared, 3), ")")
   }
 
-  # Predict signed error + 95% prediction intervals with the matching model.
+  # Predict the log ratio + 95% prediction interval, converted to proportional error.
   # Scale each raw IV with the training mean/sd from scale_params_ext.
   pred <- data.frame(pred_signed = rep(NA_real_, nrow(newdata)),
                      pred_lwr = NA_real_, pred_upr = NA_real_)
   for (fp in fp_levels) {
     idx <- res_pred$fill_plants == fp
     if (!any(idx)) next
-    if (verbose) message("Predicting ", sum(idx), " row(s) with model_signed[[\"",
+    if (verbose) message("Predicting ", sum(idx), " row(s) with model_log_ratio[[\"",
                          fp, "\"]].")
     sp     <- scale_params_ext[[fp]]
     scaled <- data.frame(row.names = seq_len(sum(idx)))
     for (i in seq_len(nrow(sp)))
       scaled[[paste0(sp$iv[i], "_s")]] <-
         (newdata[idx, sp$iv[i]] - sp$mean[i]) / sp$sd[i]
-    pr <- predict(model_signed[[fp]], newdata = scaled,
+    pr <- predict(model_log_ratio[[fp]], newdata = scaled,
                   interval = "prediction", level = 0.95)
-    pred$pred_signed[idx] <- pr[, "fit"]
-    pred$pred_lwr[idx]    <- pr[, "lwr"]
-    pred$pred_upr[idx]    <- pr[, "upr"]
+    pred$pred_signed[idx] <- expm1(pr[, "fit"])
+    pred$pred_lwr[idx]    <- expm1(pr[, "lwr"])
+    pred$pred_upr[idx]    <- expm1(pr[, "upr"])
   }
 
   # Invert to total expected richness: total = best_estimate / (1 + error).
@@ -1370,10 +1353,12 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   res_pred$total_expected_upr <- invert_total(res_pred$best_estimate, pred$pred_lwr)
 
   # --- Constrain interval bounds --------------------------------------------
-  # (1) The lower bound cannot fall below the observed best_estimate: the true
-  #     total is not expected to be smaller than the value already estimated.
-  res_pred$total_expected_lwr <- pmax(res_pred$total_expected_lwr,
-                                      res_pred$best_estimate, na.rm = TRUE)
+  # (1) Nothing may fall below the OBSERVED richness of the sample: n_species,
+  #     the number of species in the sample before any filtering. Applied to the
+  #     estimate and both bounds after the cap in (2), the same rule and order as
+  #     simulateScaledSpeciesRichness() uses for the empirical runs. (Until
+  #     2026-12-24 the lower bound was floored at best_estimate instead, so the
+  #     interval could never cover the truth when the surrogate overestimated.)
   # (2) Cap the upper bound at max(multiple x best_estimate,
   #     total_expected_species) (a liberal ceiling given behavior seen in other
   #     simulations). Divergent / NA upper bounds are treated as infinite and
@@ -1396,6 +1381,12 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
                     res_pred$total_expected_species[cap_idx], na.rm = TRUE)
     res_pred$total_expected_upr[cap_idx] <- pmin(upr_fp, upr_cap)
   }
+  # Observed-richness floor, see (1). An estimate that could not be computed
+  # (1 + error <= 0) stays NA; its lower bound becomes observed richness.
+  stopifnot(!anyNA(res_pred$n_species))
+  res_pred$total_expected_species <- pmax(res_pred$total_expected_species, res_pred$n_species)
+  res_pred$total_expected_lwr     <- pmax(res_pred$total_expected_lwr, res_pred$n_species, na.rm = TRUE)
+  res_pred$total_expected_upr     <- pmax(res_pred$total_expected_upr, res_pred$n_species)
 
   n_bad <- sum(is.na(res_pred$total_expected_species))
   if (verbose && n_bad > 0)
@@ -1403,7 +1394,7 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
 
   # Persist and log input parameters alongside results.
   out_cols <- c("scenario", "test", "fill_plants", "sampling_evenness",
-                "best_estimate", "trueSpeciesRichness", "prop_species",
+                "best_estimate", "n_species", "trueSpeciesRichness", "prop_species",
                 "chao2_completeness", "comp_median",
                 "completeness_floor", "pred_signed_prop_error",
                 "total_expected_species", "total_expected_lwr",
@@ -1420,72 +1411,100 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   res_pred$comp_median <- comp$comp_median
   res_pred$comp_spread <- comp$comp_spread
 
-  # Baseline truth only. Since 2026-12-18 the truth scenarios vary richness
-  # (endemism scenarios at half richness, a 100 - 1e6 richness sweep), so one
-  # dashed reference line is only valid for runs that share a truth. The plot
-  # and the success stats below use only runs at the baseline (most common)
-  # true richness; the prediction table written above keeps every run.
-  true_rounded <- round(res_pred$trueSpeciesRichness)
-  true_ref     <- as.numeric(names(which.max(table(true_rounded))))
-  is_base_truth <- !is.na(true_rounded) & true_rounded == true_ref
-  message("Recovery plot / success stats: ", sum(is_base_truth), " of ",
-          nrow(res_pred), " runs at the baseline true richness (", true_ref,
-          " species); ", sum(!is_base_truth), " runs with other truths excluded.")
+  # All truths, as PROPORTIONAL error (estimate / true richness - 1). The truth
+  # scenarios vary richness, so the runs share no reference in species; on the
+  # proportional scale the truth is 0 for every run. (Until 2026-12-24 the plot
+  # and stats were in species and used only runs at the baseline richness.) Same
+  # y axis as the bird figure, 6-GroundTruthTesting/scripts/09_plotSpeciesRecovery.R.
+  truth <- res_pred$trueSpeciesRichness
+  res_pred$prop_err     <- res_pred$total_expected_species / truth - 1
+  res_pred$prop_err_lwr <- res_pred$total_expected_lwr / truth - 1
+  # An NA upper bound is unbounded above
+  upr_eff <- res_pred$total_expected_upr
+  upr_eff[is.na(upr_eff)] <- Inf
+  res_pred$prop_err_upr <- upr_eff / truth - 1
+  has_total <- is.finite(res_pred$prop_err)
+  message("Recovery plot / success stats: ", sum(has_total), " of ", nrow(res_pred),
+          " runs, ", length(unique(round(truth))), " true richness values; ",
+          sum(!has_total), " runs without a total (1 + error <= 0) excluded.")
 
   # Points at the same comp_median overlap; jitter x slightly for visibility.
-  pdat <- res_pred[is_base_truth &
-                     is.finite(res_pred$total_expected_species) &
-                     is.finite(res_pred$comp_median), ]
+  pdat <- res_pred[has_total & is.finite(res_pred$comp_median), ]
   set.seed(4172)
   pdat$comp_median_j <- pdat$comp_median + runif(nrow(pdat), -0.02, 0.02)
 
-  print(
-    ggplot(pdat, aes(comp_median_j, total_expected_species, color = comp_spread)) +
-      geom_hline(yintercept = true_ref, linetype = "dashed", color = "grey30") +
-      geom_linerange(aes(ymin = total_expected_lwr, ymax = total_expected_upr),
-                     alpha = 0.3) +
-      geom_point(size = 1.5, alpha = 0.5) +
-      facet_wrap(~ fill_plants, labeller = label_both) +
-      scale_y_log10(labels = scales::label_comma()) +
-      scale_color_viridis_c(option = "cividis")+
-      labs(x = "comp_median (jittered)",
-           y = "Predicted total expected species",
-           color = "comp_spread",
-           title = "Recovery of total expected species (signed-error model)",
-           subtitle = paste0("Lines = 95% PI (lower \u2265 best_estimate; ",
-                             "upper capped at max(6\u00d7 best_estimate, total)); ",
-                             "dashed = true richness (",
-                             format(true_ref, big.mark = ","),
-                             " species; runs with other truths excluded)")) +
-      theme_minimal(base_size = 11)
-  )
+  # Rolling accuracy along the completeness gradient: mean (solid) and median
+  # (dotted) proportional error of the runs within +/- roll_half_width of each
+  # completeness value (unjittered). Averaged on the proportional-error scale,
+  # not the axis scale. The mean is sensitive to single runs with a very large
+  # error, hence the median beside it. Windows with < roll_min_runs are not drawn.
+  roll_half_width <- 0.05
+  roll_min_runs   <- 10
+  roll_at <- seq(floor(100 * min(pdat$comp_median)) / 100, 1, by = 0.01)
+  rolling <- do.call(rbind, lapply(fp_levels, function(fp) {
+    d <- pdat[pdat$fill_plants == fp, ]
+    do.call(rbind, lapply(roll_at, function(x) {
+      e <- d$prop_err[abs(d$comp_median - x) <= roll_half_width + 1e-9]
+      if (length(e) < roll_min_runs) return(NULL)
+      data.frame(fill_plants = fp, comp_median = x, n_runs = length(e),
+                 statistic = c("Mean", "Median"),
+                 prop_err = c(mean(e), stats::median(e)))
+    }))
+  }))
+  rolling$statistic <- factor(rolling$statistic, levels = c("Mean", "Median"))
+  write.csv(rolling, file.path(results_folder, "p_total_expected_rolling_accuracy.csv"),
+            row.names = FALSE)
+
+  # Linear from -1 to 1, logarithmic above 1
+  y_trans  <- scales::trans_new("lin_log",
+                                transform = function(y) ifelse(y > 1, 1 + log(pmax(y, 1)), y),
+                                inverse   = function(t) ifelse(t > 1, exp(t - 1), t))
+  y_breaks <- c(-1, -0.5, 0, 0.5, 1, 2, 5, 10, 20, 50, 100)
+
+  recovery_plot <- ggplot(pdat, aes(comp_median_j, prop_err, color = comp_spread)) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey30") +
+    geom_linerange(aes(ymin = prop_err_lwr, ymax = prop_err_upr), alpha = 0.3) +
+    geom_point(size = 1.5, alpha = 0.5) +
+    geom_line(data = rolling, aes(comp_median, prop_err, linetype = statistic),
+              inherit.aes = FALSE, color = "#D7301F", linewidth = 0.9) +
+    scale_linetype_manual(values = c(Mean = "solid", Median = "11"),
+                          name = paste0("Rolling error\n(\u00b1", roll_half_width, " completeness)")) +
+    facet_wrap(~ fill_plants, labeller = label_both) +
+    scale_y_continuous(trans = y_trans, breaks = y_breaks,
+                       labels = function(b) format(b, trim = TRUE, drop0trailing = TRUE)) +
+    scale_color_viridis_c(option = "cividis") +
+    labs(x = "Median Chao1 cell completeness (jittered)",
+         y = "Proportional error of the predicted total\n(estimate / true richness \u2212 1)",
+         color = "comp_spread",
+         title = "Recovery of total expected species (log-ratio model)",
+         subtitle = paste0("Lines = 95% PI (lower \u2265 observed richness; ",
+                           "upper capped at max(6\u00d7 best_estimate, total)); dashed = true richness.\n",
+                           "All simulated truths (", format(round(min(truth)), big.mark = ","), " to ",
+                           format(round(max(truth)), big.mark = ",", scientific = FALSE), " species). ",
+                           if (any(!has_total)) paste0(sum(!has_total), " runs without an estimate left out. "),
+                           "Axis linear from \u22121 to 1, logarithmic above.")) +
+    theme_minimal(base_size = 11) +
+    theme(plot.subtitle = element_text(size = 9.5))
+  print(recovery_plot)
 
   # --- Success stats per fill_plants facet -----------------------------------
-  # (1) % of runs whose true richness falls inside the 95% PI,
-  # (2) mean |best estimate - true| and (3) mean |PI lower bound - true|.
-  # Note total_expected_lwr is constrained >= best_estimate and the
-  # upper bound is capped at max(6x best_estimate, total), so
-  # coverage reflects those constraints. Baseline-truth runs only (see above).
-  sdat <- res_pred[is_base_truth &
-                     is.finite(res_pred$total_expected_species) &
-                     is.finite(res_pred$total_expected_lwr) &
-                     is.finite(res_pred$trueSpeciesRichness),
-                   c("fill_plants", "trueSpeciesRichness",
-                     "total_expected_species", "total_expected_lwr",
-                     "total_expected_upr")]
-  # NA/Inf upper bounds are unbounded above: treat as +Inf for coverage.
-  upr_eff <- sdat$total_expected_upr
-  upr_eff[is.na(upr_eff)] <- Inf
+  # Coverage: % of runs whose true richness falls inside the 95% PI, and the two
+  # ways of missing it. Errors are proportional, so all truths are pooled. These
+  # are IN-SAMPLE (the models saw these runs); 10-AppraisePredictionBounds.R
+  # repeats them on held-out designs and varies the bounds.
   success_stats <- do.call(rbind, lapply(fp_levels, function(fp) {
-    d <- sdat[sdat$fill_plants == fp, ]
+    d <- res_pred[has_total & res_pred$fill_plants == fp, ]
     if (!nrow(d)) return(NULL)
     data.frame(
-      fill_plants        = fp,
-      n_runs             = nrow(d),
-      pct_true_in_PI     = 100 * mean(d$trueSpeciesRichness >= d$total_expected_lwr &
-                                      d$trueSpeciesRichness <= upr_eff[sdat$fill_plants == fp]),
-      avg_dist_best_true = mean(abs(d$total_expected_species - d$trueSpeciesRichness)),
-      avg_dist_lwr_true  = mean(abs(d$total_expected_lwr - d$trueSpeciesRichness))
+      fill_plants            = fp,
+      n_runs                 = nrow(d),
+      n_without_total        = sum(!has_total & res_pred$fill_plants == fp),
+      pct_true_in_PI         = 100 * mean(d$prop_err_lwr <= 0 & d$prop_err_upr >= 0),
+      pct_true_below_PI      = 100 * mean(d$prop_err_lwr > 0),
+      pct_true_above_PI      = 100 * mean(d$prop_err_upr < 0),
+      median_prop_error      = stats::median(d$prop_err),
+      median_abs_prop_error  = stats::median(abs(d$prop_err)),
+      median_upr_lwr_ratio   = stats::median((d$prop_err_upr + 1) / (d$prop_err_lwr + 1))
     )
   }))
   print(success_stats, row.names = FALSE)
@@ -1493,8 +1512,10 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
             file.path(results_folder, "p_total_expected_success_stats.csv"),
             row.names = FALSE)
 
-  ggsave(file.path(model_plot_dir, "total_expected_species_recovery.svg"),
-         width = 9, height = 5, dpi = 150)
+  for (ext in c("svg", "png")) {
+    ggsave(file.path(model_plot_dir, paste0("total_expected_species_recovery.", ext)),
+           recovery_plot, width = 10.5, height = 6, dpi = 150)
+  }
 }
 
 
@@ -1508,8 +1529,10 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   saveRDS(model_3var,       file.path(results_folder, "p_model_3var.rds"))
   saveRDS(model_ext,        file.path(results_folder, "p_model_extended.rds"))
   saveRDS(model_pooled_int, file.path(results_folder, "p_model_pooled_interaction.rds"))
-  # Signed-error refits (Section 4e): DV = signed_prop_error = (est - true)/true.
-  saveRDS(model_signed,     file.path(results_folder, "p_model_signed.rds"))
+  # Models for real data (Section 4e): DV = log_ratio_error = log(est / true). A new
+  # file name, not p_model_signed.rds, so that code expecting the proportional
+  # error cannot read these coefficients by mistake.
+  saveRDS(model_log_ratio,  file.path(results_folder, "p_model_log_ratio.rds"))
 
   # Coefficient table (built in 3d; already tagged with fill_plants level)
   write.csv(coef_table,  file.path(results_folder, "p_model_coefficients.csv"),
@@ -1548,9 +1571,9 @@ build_comp_stats <- function(sampling_evenness, prop_species, completeness_floor
   #
   #
   # --- On applying the model to counts ---
-  # • The model predicts signed_prop_error = (estimate - true) / true, not a species count.
+  # • The model predicts log_ratio_error = log(estimate / true), not a species count.
   #   To convert a surrogate estimate to total expected richness (Section 4e):
-  #     total_expected = surrogate_estimate / (1 + predicted_signed_prop_error)
+  #     total_expected = surrogate_estimate / exp(predicted_log_ratio_error)
   #   Applied to real data by extend_richness_from_sampling() in
   #   2-ModellingAnimals/scripts/utils/SamplingExtensionModel.R.
   #

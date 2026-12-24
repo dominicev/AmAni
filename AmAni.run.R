@@ -289,7 +289,7 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 # --- Butterflies (GBIF) ---
 check_status("butterflies")
-run_animal_model("butterflies", clean = FALSE, redo = FALSE,
+run_animal_model("butterflies", clean = FALSE, redo = TRUE,
                  
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
@@ -298,6 +298,7 @@ run_animal_model("butterflies", clean = FALSE, redo = FALSE,
                  min_richness=100,
                  
                  fill_plants = FALSE,
+                 fit_params = c("amplitude","meanlog","sdlog"),  # all three: the sampling extension needs them
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
@@ -701,7 +702,7 @@ print("=== Completed run_animal_model: Orthoptera ===")
 # --- Ants combined (GBIF, zip) ---
 check_status("ants_combined")
 run_animal_model("ants_combined", clean = FALSE, redo = FALSE,
-                 fill_plants = TRUE, #turning this on to narrow its uncertainty, otherwise it baloons the uncertainty for other hymenoptera
+                 fill_plants = FALSE, # unfilled for all insects, filled for birds (2026-12-24)
                  animalFilterType = "extraStrict", # 2026-12-03: was "strict"; extraStrict applies the filter even if < 30 cells remain
                  completenessMethod ="Chao1",
                  min_completeness = 0.7,
@@ -725,7 +726,7 @@ run_animal_model("bees_combined", clean = FALSE, redo = FALSE,
                  min_completeness = 0.55,
                  min_occurrences = 40,
                  min_richness = 25,
-                 fill_plants = TRUE, #turning this on to narrow its uncertainty, otherwise it baloons the uncertainty for other hymenoptera
+                 fill_plants = FALSE, # unfilled for all insects, filled for birds (2026-12-24)
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
@@ -791,7 +792,7 @@ run_animal_model("tyrannidae", clean = FALSE, redo = FALSE,
                  min_completeness = 0.60,
                  min_occurrences = 45,
                  
-                 fill_plants = FALSE,
+                 fill_plants = TRUE, # unfilled for all insects, filled for birds (2026-12-24)
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fix_taxon_names = FALSE,
@@ -832,7 +833,7 @@ run_animal_model("antbirds", clean = FALSE, redo = FALSE,
                  min_completeness = 0.65,
                  min_occurrences = 50,
                  
-                 fill_plants = FALSE,
+                 fill_plants = TRUE, # unfilled for all insects, filled for birds (2026-12-24)
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
@@ -853,7 +854,7 @@ run_animal_model("finches", clean = FALSE, redo = FALSE,
                  min_completeness = 0,
                  min_occurrences = 15,
                  min_richness = 5,
-                 fill_plants = FALSE,
+                 fill_plants = TRUE, # unfilled for all insects, filled for birds (2026-12-24)
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
@@ -880,7 +881,7 @@ run_animal_model("birds_ranges", clean = FALSE, redo = FALSE,
                  min_occurrences = 0,
                  min_completeness = 0,
                  disable_outlier_filter = TRUE,
-                 fill_plants = FALSE,
+                 fill_plants = TRUE, # unfilled for all insects, filled for birds (2026-12-24)
                  fill_animals = FALSE,
                  useSamplingExtension = FALSE,
                  gammaErrorType = "narrow",

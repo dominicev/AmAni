@@ -1735,7 +1735,8 @@ if (!is.null(gammaRichnessFromSamplingModel_best)) {
 
     "--- Model configuration ---\n",
     "  fill_Plants:       ", se$fill_Plants, "\n",
-    "    (selects which sub-model was used: plant ranges filled vs. empirical)\n\n",
+    "    (selects which sub-model was used: plant ranges filled vs. empirical)\n",
+    "  model response:    log ratio, log(surrogate / true); reported below as a proportional error\n\n",
 
     "--- Input predictors (supplied to the linear model) ---\n",
     "  comp_spread:            ", round(se$comp_spread, 6),

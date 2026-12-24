@@ -1,7 +1,15 @@
 "DV","IV","N_Sig_Experiments"
+"abs_error","SppPerStartCell",1
+"abs_error","cellsPerSpp",1
+"abs_error","n_grid_cells",1
 "abs_error","sample_mean_range_size",1
+"abs_error","sample_numberStartSites",1
 "abs_error","sampling_evenness",1
 "abs_error","trueSpeciesRichness",1
+"abs_prop_error","SppPerStartCell",1
+"abs_prop_error","cellsPerSpp",1
+"abs_prop_error","n_grid_cells",1
 "abs_prop_error","sample_mean_range_size",1
+"abs_prop_error","sample_numberStartSites",1
 "abs_prop_error","sampling_evenness",1
 "abs_prop_error","trueSpeciesRichness",1
