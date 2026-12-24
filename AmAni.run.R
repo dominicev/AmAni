@@ -911,7 +911,7 @@ for (bird_group in c("antbirds", "finches", "tyrannidae")) {
   run_animal_model(organism_name, clean = FALSE, redo = FALSE,
                    min_occurrences = 0,
                    disable_outlier_filter = TRUE,
-                   fill_plants = FALSE,
+                   fill_plants = TRUE, # unfilled for all insects, filled for birds (2026-12-24)
                    fill_animals = FALSE,
                    useSamplingExtension = FALSE,
                    gammaErrorType = "narrow",
