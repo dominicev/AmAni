@@ -122,8 +122,16 @@ if (n_bad_coords > 0) {
 }
 
 # Basic filters
+# Status: any capitalisation of PRESENT / DETECTED (GBIF renamed PRESENT -> DETECTED in
+# late 2026), or blank. Curated datasets often leave it blank or write "Present"; until
+# 2026-12-26 those records were silently dropped. Explicit absences are still removed.
+status_ok <- is.na(gbif_raw$occurrenceStatus) |
+  toupper(trimws(gbif_raw$occurrenceStatus)) %in% c("PRESENT", "DETECTED", "", "NA")
+if (any(!status_ok)) {
+  message("  Dropping ", sum(!status_ok), " record(s) whose occurrenceStatus is not present/detected.")
+}
 gbif_clean <- gbif_raw[
-  occurrenceStatus %in% c("PRESENT", "DETECTED") &   # GBIF renamed PRESENT -> DETECTED in late 2026
+  status_ok &
     !is.na(decimalLatitude) &
     !is.na(decimalLongitude) &
     species != ""
