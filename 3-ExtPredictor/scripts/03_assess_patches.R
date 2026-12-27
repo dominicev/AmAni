@@ -249,36 +249,35 @@ print(paste0("The total proprtion of patches exactly sampled more than once is:"
 
 
 #############################################################################
-# BOUNDARY-BASED DEDUPLICATION (using TIF extents)
+# BOUNDARY-BASED DEDUPLICATION (core zones of the original window grid)
 #############################################################################
-# With ~44% overlap between adjacent windows, each point in space is
-# covered by 1–4 windows.  A patch straddling window boundaries gets
-# measured (with different cropping) in each overlapping window, producing
-# near-duplicate rows with slightly different centroids, areas, and
-# perimeters.
+# Two extraction runs wrote to the same folder, on different grids:
+#   - windows 1-2430: 5500 x 5500 cells, 45 rows x 54 columns. This is a
+#     COMPLETE scan of the raster.
+#   - windows 2431-3630 (plus 303 and 533, both empty): the later "resume" run,
+#     4000 x 4000 cells on a 55 x 66 grid. It scanned the eastern part of the
+#     raster a second time.
+# Only the first run is used, so nothing is scanned by both grids.
 #
-# Strategy: for each window, define a "core zone" — the window extent
-# inset by a margin on each side.  Keeping only patches whose centroid
-# falls in their source window's core zone removes boundary duplicates.
+# Within that run, neighbouring windows overlap by about half, so a patch is
+# measured in up to 4 windows. Each window therefore gets a "core zone" whose
+# borders lie midway through the overlap with its neighbours. The core zones
+# tile the raster exactly, so every patch centroid falls in one core zone, and
+# a patch is kept only from the window whose core zone holds its centroid. A
+# core zone is ~1,390 cells (~41 km) inside its window, which also makes the
+# kept copy the one least likely to be cut off by a window edge.
 #
-# IMPORTANT: The window-ID-to-grid-position mapping from the original run
-# (windows 1–2430) was lost due to a code version change.  Rather than
-# reconstructing the grid from expand.grid() (which gives wrong IDs for
-# the original run), we use the ACTUAL geographic extent of each window, as
-# recorded from its output raster (see read_window_extents() above).  This bypasses the ID mapping issue
-# entirely and works for both the original and resume runs.
-#
-# Edge windows (those whose extent aligns with the raster boundary) get
-# no margin on that side, since there is no adjacent window to overlap.
+# Until 2026-12-27 every window was trimmed as if it were 4000 cells wide.
+# Core zones of windows 1-2430 then overlapped, and most patches were counted
+# 2-5 times. Checked that day by labelling four 14,000 x 14,000 cell blocks
+# of the raster directly: 1,170 of 1,172 patches matched, none were extra.
 #############################################################################
 
 library(terra)
 
-# ---- Load raster metadata (for edge detection and margin computation) -----
+# ---- Rebuild the window grid of the original run ---------------------------
 r <- rast("data/def_00_20.tif")
 rast_xmin <- xmin(r)
-rast_xmax <- xmax(r)
-rast_ymin <- ymin(r)
 rast_ymax <- ymax(r)
 res_x     <- res(r)[1]    # cell width in degrees (longitude)
 res_y     <- res(r)[2]    # cell height in degrees (latitude)
@@ -286,84 +285,113 @@ nr        <- nrow(r)
 nc        <- ncol(r)
 rm(r); gc(verbose = FALSE)
 
-# ---- Compute margin to inset from each window edge -----------------------
-# The grid uses 4500-cell spacing with 4000-cell extraction, giving
-# ~44% overlap.  The margin is half the overlap in geographic units.
-win_grid    <- 4500
-win_extract <- 4000
-n_windows_row <- ceiling((nr - win_grid) / (win_grid / 2)) + 1   # 55
-n_windows_col <- ceiling((nc - win_grid) / (win_grid / 2)) + 1   # 66
-step_row <- (nr - win_grid) / (n_windows_row - 1)                # ~2237 px
-step_col <- (nc - win_grid) / (n_windows_col - 1)                # ~2244 px
-margin_row <- (win_extract - step_row) / 2                        # ~881 px
-margin_col <- (win_extract - step_col) / 2                        # ~878 px
-margin_x <- margin_col * res_x   # margin in degrees longitude
-margin_y <- margin_row * res_y   # margin in degrees latitude
+win_size <- 5500
+n_windows_row <- ceiling((nr - win_size) / (win_size / 2)) + 1   # 45
+n_windows_col <- ceiling((nc - win_size) / (win_size / 2)) + 1   # 54
+n_windows     <- n_windows_row * n_windows_col                   # 2430
+# cells to the top / left of each window (0 for the first)
+row_off <- round(seq(1, nr - win_size + 1, length.out = n_windows_row)) - 1
+col_off <- round(seq(1, nc - win_size + 1, length.out = n_windows_col)) - 1
 
-cat("Margin to trim:", round(margin_x, 4), "deg lon,",
-    round(margin_y, 4), "deg lat\n")
+# window_id runs down the rows first (expand.grid order)
+win_row <- function(id) (id - 1) %% n_windows_row + 1
+win_col <- function(id) (id - 1) %/% n_windows_row + 1
 
-# ---- Actual window extents ------------------------------------------------
-# These are the true geographic extents of the extracted windows,
-# bypassing any window-ID-to-grid-position mapping issues.
-tif_ext_df <- tif_ext_trunc
+# ---- Check the grid against the recorded window extents --------------------
+# Extents were trimmed to the data, so each must lie inside its window.
+ext_run1 <- tif_ext_trunc[tif_ext_trunc$window_id <= n_windows, ]
+tol <- 2                                                         # cells
+fits <- with(ext_run1, {
+  top  <- (rast_ymax - tif_ymax) / res_y - row_off[win_row(window_id)]
+  bot  <- (rast_ymax - tif_ymin) / res_y - row_off[win_row(window_id)]
+  left <- (tif_xmin - rast_xmin) / res_x - col_off[win_col(window_id)]
+  rgt  <- (tif_xmax - rast_xmin) / res_x - col_off[win_col(window_id)]
+  top >= -tol & left >= -tol & bot <= win_size + tol & rgt <= win_size + tol
+})
+if (!all(fits)) {
+  stop(sum(!fits), " window extent(s) do not fit the ", n_windows_row, " x ",
+       n_windows_col, " grid of ", win_size, "-cell windows; window IDs: ",
+       paste(head(ext_run1$window_id[!fits], 10), collapse = ", "))
+}
 
-cat("Window extents loaded:", nrow(tif_ext_df), "windows\n")
+# ---- Assign every patch centroid to a core zone ----------------------------
+mid_overlap <- function(off) (off[-1] + off[-length(off)] + win_size) / 2
+core_window <- function(x, y) {
+  i <- findInterval((rast_ymax - y) / res_y, mid_overlap(row_off)) + 1
+  j <- findInterval((x - rast_xmin) / res_x, mid_overlap(col_off)) + 1
+  (j - 1) * n_windows_row + i
+}
+# This starts from all_patches, not all_UniquePatches: that list keeps one
+# arbitrary window's copy of each exact repeat, and if it isn't the core-zone
+# window's copy the patch would be dropped altogether.
+home_window <- core_window(all_patches$centroid_x, all_patches$centroid_y)
+from_run1   <- all_patches$window_id <= n_windows
 
-# ---- Compute core zone for each window from its extent --------------------
-# Edge tolerance: if a window edge is within 2 pixels of the raster edge,
-# treat it as an edge window (no margin trimmed on that side).
-edge_tol_x <- res_x * 2
-edge_tol_y <- res_y * 2
+# Windows 303 and 533 have no result from the original run. If another window
+# saw a patch centred in one of their core zones, that patch would be lost.
+unscanned <- c(303, 533)
+if (any(home_window %in% unscanned)) {
+  stop("Patches are centred in the core zone of an unscanned window (",
+       paste(unscanned, collapse = ", "), "); re-extract it first.")
+}
 
-tif_ext_df$core_xmin <- ifelse(
-  abs(tif_ext_df$tif_xmin - rast_xmin) < edge_tol_x,
-  tif_ext_df$tif_xmin, tif_ext_df$tif_xmin + margin_x
-)
-tif_ext_df$core_xmax <- ifelse(
-  abs(tif_ext_df$tif_xmax - rast_xmax) < edge_tol_x,
-  tif_ext_df$tif_xmax, tif_ext_df$tif_xmax - margin_x
-)
-tif_ext_df$core_ymin <- ifelse(
-  abs(tif_ext_df$tif_ymin - rast_ymin) < edge_tol_y,
-  tif_ext_df$tif_ymin, tif_ext_df$tif_ymin + margin_y
-)
-tif_ext_df$core_ymax <- ifelse(
-  abs(tif_ext_df$tif_ymax - rast_ymax) < edge_tol_y,
-  tif_ext_df$tif_ymax, tif_ext_df$tif_ymax - margin_y
-)
-
-# ---- Filter patches: keep only those whose centroid is in core zone -------
-all_UniquePatches_core <- merge(
-  all_UniquePatches,
-  tif_ext_df[, c("window_id",
-                  "core_xmin", "core_xmax",
-                  "core_ymin", "core_ymax")],
-  by = "window_id",
-  all.x = TRUE
-)
-
-in_core <- with(all_UniquePatches_core,
-  !is.na(core_xmin) &
-  centroid_x >= core_xmin & centroid_x < core_xmax &
-  centroid_y >= core_ymin & centroid_y < core_ymax
-)
-
-n_core_before <- nrow(all_UniquePatches_core)
-all_UniquePatches_core <- all_UniquePatches_core[in_core, ]
+# ---- Filter patches: keep each one only from its core-zone window ----------
+n_core_before <- nrow(all_patches)
+all_UniquePatches_core <- all_patches[
+  from_run1 & all_patches$window_id == home_window, ]
 n_core_after <- nrow(all_UniquePatches_core)
 
 message(
   "Boundary-based dedup: kept ", n_core_after,
   " of ", n_core_before, " patches (removed ",
-  n_core_before - n_core_after, " boundary patches)."
+  sum(!from_run1), " from the second scan and ",
+  sum(from_run1) - n_core_after, " repeats from overlapping windows)."
 )
 
-# Drop the core-zone columns (no longer needed)
-all_UniquePatches_core <- all_UniquePatches_core[
-  , !names(all_UniquePatches_core) %in%
-      c("core_xmin", "core_xmax", "core_ymin", "core_ymax")
-]
+# ---- Checks: no repeats left, no patches lost -------------------------------
+# Number of patches in `ref` that are the same patch as each row of `d`: same
+# place (within 30% of the equivalent radius, + 0.1 km) and similar area.
+# Exact centroids can't be compared: the same patch gets a slightly different
+# centroid in each window, because each window is reprojected separately.
+count_matches <- function(d, ref) {
+  km_x <- function(z) z$centroid_x * 111.32 * cos(z$centroid_y * pi / 180)
+  km_y <- function(z) z$centroid_y * 110.8
+  ref <- ref[order(km_y(ref)), ]
+  rx <- km_x(ref); ry <- km_y(ref); ra <- ref$area_km2
+  x <- km_x(d); y <- km_y(d); rad <- 0.3 * sqrt(d$area_km2 / pi) + 0.1
+  lo <- findInterval(y - rad, ry) + 1
+  hi <- findInterval(y + rad, ry)
+  vapply(seq_along(x), function(i) {
+    if (hi[i] < lo[i]) return(0L)
+    j <- lo[i]:hi[i]
+    sum(sqrt((rx[j] - x[i])^2 + (ry[j] - y[i])^2) < rad[i] &
+          pmin(d$area_km2[i], ra[j]) / pmax(d$area_km2[i], ra[j]) > 0.8)
+  }, integer(1))
+}
+
+n_repeats <- sum(count_matches(all_UniquePatches_core, all_UniquePatches_core) > 1)
+cat("Near-identical repeats left:", n_repeats, "\n")
+if (n_repeats > 0) stop(n_repeats, " near-identical repeated patches remain after dedup.")
+
+# Patches centred 1000+ cells (~30 km) inside a window are nearly always
+# whole, so the kept set must contain them. (Nearer the edge, copies are often
+# cut off and rightly have no match.)
+cells_inside <- with(all_patches, {
+  top  <- (rast_ymax - centroid_y) / res_y - row_off[win_row(window_id)]
+  left <- (centroid_x - rast_xmin) / res_x - col_off[win_col(window_id)]
+  pmin(top, win_size - top, left, win_size - left)
+})
+whole <- all_patches[from_run1 & cells_inside >= 1000, ]
+n_lost <- sum(count_matches(whole, all_UniquePatches_core) == 0)
+cat("Whole patches without a match in the kept set:", n_lost, "of", nrow(whole), "\n")
+if (n_lost > 0.01 * nrow(whole)) stop("Dedup lost ", n_lost, " whole patches.")
+
+# Patch list for the clustered deforestation weights in stage 4
+# (4-ExtModeller/scripts/02_simulate_clustered.R)
+write.csv(
+  all_UniquePatches_core[, c("window_id", "patch_id", "area_km2", "centroid_x", "centroid_y")],
+  "output/patches_deduplicated.csv", row.names = FALSE
+)
 
 
 #############################################################################

@@ -11,8 +11,8 @@
 #    is set, so nested datasets aren't double counted). Overall, by taxon
 #    group, by organism.
 # 2. IUCN composition: % of species predicted in each IUCN category, arthropods
-#    vs vertebrates and by organism. Counts are the mean per simulation across
-#    all spatial models x frequency scenarios (.iucn_pooled_counts(), the same
+#    vs vertebrates and by organism. Counts are the mean across the spatial
+#    models for the headline scenario (.iucn_pooled_counts(), the same
 #    numbers as Figure 3c), for the Figure 3 organism set. In ratio mode
 #    "Other Hymenoptera" is the Hymenoptera dataset's counts multiplied by
 #    Other Hymenoptera / Hymenoptera richness (`value_col`).
@@ -136,8 +136,8 @@ write_pub_summary_stats <- function(pub, value_col = "gamma_lower",
     "By taxon group:", tbl(s$richness_by_group), "",
     "By organism:", tbl(s$richness_by_organism), "",
     "2. IUCN CATEGORY COMPOSITION OF PREDICTED SPECIES (%)",
-    "   Pooled IUCN counts per simulation across all spatial models x frequency",
-    "   scenarios (same as Figure 3c; Figure 3 organism set). pooled_count is the",
+    paste0("   Mean IUCN counts across the spatial models, ", PUB_SETTINGS$headline$scenario, " scenario"),
+    "   (same as Figure 3c; Figure 3 organism set). pooled_count is the",
     "   denominator of the row's percentages. CR excludes Extinct (100% range loss).",
     paste("   Excluded from group totals (nested in Hymenoptera):", note(s$iucn_nested_excluded)),
     paste("   No IUCN data:", note(s$iucn_missing)),

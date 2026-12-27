@@ -18,9 +18,15 @@ PUB_SETTINGS <- list(
   exclude     = c("antbirds", "finches", "tyrannidae"),
 
   # --- Which model run is "the" result ----------------------------------------
+  # Used by the publication figures and by summarize_all() /
+  # summarize_organism(). FreqCalibrated is scaled to the total deforested area
+  # mapped in the raster (454,509 km2); the other scenarios simulate more or
+  # less than that. On 2026-12-27 its losses were compared with losses from
+  # the real map (each cell's own deforested fraction) for six organisms, and
+  # they agreed to within 10%.
   headline = list(
     model    = "Clustered",         # spatial model shown as the headline result
-    scenario = "FreqBoundary"       # deforestation frequency scenario ditto
+    scenario = "FreqCalibrated"     # deforestation frequency scenario ditto
   ),
   # Sensitivity panel (Fig 3b): everything else gets shown compactly
   sensitivity = list(

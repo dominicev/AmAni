@@ -15,7 +15,7 @@
 #
 # Stage 1: Filtering Plant Data (1-FilteringPlantData/)
 #   - Apply outlier filters (95th percentile + 3x IQR) to endemism values
-#   - Remove grid cells affected by large cities (pop >= 10,000)
+#   - Remove outlier grid cells (urban records are removed by point in Stage 0)
 #   - Produce filtered species counts, raw endemism, and weighted endemism
 #   - Key output: FINAL_allEndemism_FullyFiltered.rds (one row per grid cell)
 #
@@ -108,7 +108,7 @@ set_stage_wd <- function(stage_dir) {
 }
 
 restore_wd <- function() {
-  for (v in c(".amani_countOnly", ".amani_wd", ".amani_output_dir", ".amani_animal_model_dir", ".amani_data_file",".amani_estimateBounds", ".amani_gammaErrorType", ".amani_redo", ".amani_min_occurrences", ".amani_min_completeness", ".amani_min_richness", ".amani_max_richness", ".amani_disable_outlier_filter", ".amani_filter_plant_completeness", ".amani_filter_summary", ".amani_fit_params", ".amani_alphaRichnessMethod", ".amani_animalFilterType", ".amani_delta_meanlog", ".amani_ratio_sdlog", ".amani_plant_mdd_meanlog", ".amani_fill_plants", ".amani_plant_side")) {
+  for (v in c(".amani_countOnly", ".amani_wd", ".amani_output_dir", ".amani_animal_model_dir", ".amani_data_file",".amani_estimateBounds", ".amani_gammaErrorType", ".amani_redo", ".amani_min_occurrences", ".amani_min_completeness", ".amani_min_richness", ".amani_max_richness", ".amani_disable_outlier_filter", ".amani_filter_plant_completeness", ".amani_filter_summary", ".amani_completenessStandIn", ".amani_standin_cells", ".amani_fit_params", ".amani_alphaRichnessMethod", ".amani_animalFilterType", ".amani_delta_meanlog", ".amani_ratio_sdlog", ".amani_plant_mdd_meanlog", ".amani_fill_plants", ".amani_plant_side")) {
     if (exists(v, envir = .GlobalEnv)) rm(list = v, envir = .GlobalEnv)
   }
   setwd(project_root)
@@ -650,6 +650,7 @@ check_status <- function(organism = NULL) {
 #   ANIMAL-CELL FILTERING PARAMETERS
 #   animalFilterType     - "balanced", "strict", or "extraStrict"; controls how strictly animal occurrences/cells are filtered. "balanced (Default) will not fully respect your minimum parameters but will make sure to include sites above those minima if another filter would otherwise remove it. "strict" will only filter based on completeness (but will automatically turn off if resulting in <30 input cells). "extraStrict" does the same as "strict" but may over-filter sites resulting in little data to analyze (ignore 30 cell rule)
 #   completenessMethod   - Method for calculating completeness per grid-cell: "Chao1", "ACE", "Coverage", c("Chao1", "ACE"), or "all". The multi parameter input and "all" will keep cells passed by all the filters.
+#   completenessStandIn  - logical (Default = FALSE); set TRUE for curated datasets. Sites without abundance data (checklists, each species recorded once) take their completeness from sites of similar richness in the same dataset, favouring nearby ones. Sites used are listed in completeness_standins_*.csv. GBIF-only sites are never changed. See apply_completeness_standin().
 #   min_occurrences      - minimum occurrences per cell for "well-sampled" cells; "auto" or a number.
 #   min_completeness     - minimum Chao1 completeness for well-sampled cells; "auto" or a number. Good values tend to be between 0.6 and 0.8.
 #   min_richness         - minimum observed richness per cell to keep; default 20.
@@ -706,6 +707,7 @@ run_animal_model <- function(organism,
                              skipRawEndemism = TRUE,
                              animalFilterType = c("balanced", "strict", "extraStrict"),
                              completenessMethod = "Chao1",
+                             completenessStandIn = FALSE,
                              customOutputFolderPrefix = NULL,
                              customOutputFolderSuffix = NULL,
                              simulateParallel=FALSE,
@@ -730,6 +732,8 @@ run_animal_model <- function(organism,
   #               binomial name column may be labelled 'species' or
   #               'scientificName'; both are folded into a single 'species'
   #               column and 'scientificName' is dropped from the output.
+  #               A `source` column marks each file's records; GBIF records of a
+  #               species are later dropped in cells where the curated file has it.
   #   fill_plants:if TRUE, uses the plant occurrence data with interpolated range
   #               occurrences. If FALSE (default) only the empirical occurrences
   #               are used
@@ -892,9 +896,13 @@ run_animal_model <- function(organism,
         dt[, species := scientificName]
         message("  ", basename(rel_path), ": using 'scientificName' as the species column.")
       } else if (has_species && has_sciname) {
-        n_fixed <- dt[is.na(species) | species == "", .N]
+        # Not a genus or family alone, which would count as a species
+        fillable <- (is.na(dt$species) | dt$species == "") &
+          grepl("^[A-Z]\\S+ (\\([A-Z][a-z]+\\) )?(?!(de|da|do|du|van|von|den|der) )[a-z]",
+                dt$scientificName, perl = TRUE)
+        n_fixed <- sum(fillable)
         if (n_fixed > 0) {
-          dt[is.na(species) | species == "", species := scientificName]
+          dt[fillable, species := scientificName]
           message("  ", basename(rel_path), ": filled ", n_fixed,
                   " missing 'species' values from 'scientificName'.")
         }
@@ -903,6 +911,15 @@ run_animal_model <- function(organism,
       # Drop 'scientificName' now that its values have been folded into
       # 'species' -- the combined file should carry a single species column.
       if (has_sciname) dt[, scientificName := NULL]
+
+      # Label where the records come from, so 01_GBIFAnalysis.R can drop GBIF
+      # records of a species in cells where the curated data already has it.
+      # GBIF files are recognised by their download key (e.g.
+      # 0059398-260226173443078_cleaned.csv) or a gbifID column.
+      if (!"source" %in% names(dt)) {
+        is_gbif <- grepl("^[0-9]{7}-[0-9]{15}", basename(rel_path)) || "gbifID" %in% names(dt)
+        dt[, source := if (is_gbif) "GBIF" else tools::file_path_sans_ext(basename(rel_path))]
+      }
 
       dt
     }
@@ -1015,6 +1032,7 @@ run_animal_model <- function(organism,
   .amani_output_dir <<- dirs$animal_model
   .amani_simulateParallel<<-simulateParallel
   .amani_simulateNCores<<-simulateNCores
+  .amani_completenessStandIn <<- isTRUE(completenessStandIn)
   .amani_redo <<- redo
   .amani_completenessMethod <<- completenessMethod
   .amani_min_occurrences <<- min_occurrences

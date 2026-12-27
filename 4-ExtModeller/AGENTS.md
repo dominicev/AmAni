@@ -37,7 +37,7 @@ so paths are relative from there.
 | Source | Path (relative to AmAni/) | What |
 |--------|--------------------------|------|
 | `3-ExtPredictor/output/` | Model parameter CSVs, patch frequency tables | Patch size distributions |
-| `3-ExtPredictor/output/deforestTileOutStats/` | `w*.patch_metrics.csv` | Patch centroids (for clustered weights) |
+| `3-ExtPredictor/output/` | `patches_deduplicated.csv` | Patch centroids (for clustered weights) |
 | `2-ModellingAnimals/madre de dios analysis results/` | `simulatedOccurencesForAnimal*.rds` | Simulated animal occurrences (sf) |
 | `1-FilteringPlantData/` | `species_counts4_filtered.rds` | Used to construct the analysis grid |
 
@@ -53,13 +53,15 @@ so paths are relative from there.
 
 | Name | Filtering | Patches | Total area (km²) |
 |------|-----------|---------|-------------------|
-| `freq_over` (conservative) | Boundary-filtered + proximity dedup | 10,946 | 296,476 |
-| `freq_boundary` (middle) | Boundary-filtered only | 9,376 | 256,606 |
-| `freq_under` (liberal) | Centroid dedup only | 54,014 | 1,755,986 |
+| `freq_over` (conservative) | `freq_boundary` patches of at least 10 km² | 3,139 | ~118,000 |
+| `freq_boundary` | Each real patch once (≥ 5 km²) | 6,859 | ~143,000 |
+| `freq_calibrated` (**headline**) | `freq_over` counts scaled to the mapped total | ~12,000 | 454,509 |
+| `freq_under` (liberal) | Exact centroid repeats removed only | 23,173 | ~593,000 |
 
-Note: `freq_under` total area (1.76M km²) far exceeds actual deforestation (454K km²)
-due to extensive double-counting. The frequency tables have not yet been scaled to
-match the actual deforested area.
+Mapped deforestation is 454,509 km². `freq_under` exceeds it because it still
+counts patches several times. `freq_calibrated` was checked on 2026-12-27 against
+losses from the real map (each cell's own deforested fraction) for six organisms
+and agreed to within 10%.
 
 ## Simulation Design
 

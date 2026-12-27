@@ -71,7 +71,7 @@ so paths are relative to the root: `data/def_00_20.tif`, `output/deforestTileOut
 - Fits power-law and lognormal distributions to patch areas (MLE via `poweRlaw`)
 - Formal model comparison using Vuong likelihood ratio test
 - Produces outputs for **three filtering regimes** (matching stage 4 expectations):
-  - `boundary_filtered`: core-zone dedup (principled, main analysis)
+  - `boundary_filtered`: core-zone dedup (each real patch once; covers ~32% of mapped deforestation, the rest is in patches < 5 km²)
   - `underfiltered`: centroid-only dedup (retains near-duplicates from window overlap)
   - `overfiltered`: boundary-filtered + 10 km² minimum area threshold (conservative)
 - Cleans stale output files before writing new ones
@@ -113,10 +113,10 @@ Spatial coverage was verified by checking all deforested sample points (0.25° g
 
 1. **Window size mismatch**: Grid spacing assumes 4500-cell windows but extraction uses 4000. This reduces overlap from 50% to 44% but does NOT create coverage gaps (confirmed: edge strips are all NA).
 2. **Legacy output files**: ~487 non-`w`-prefixed files in `output/deforestTileOutStats/` from prior random sampling run. Should be cleaned up or moved to archive.
-3. **Window-ID mapping discrepancy**: The original run (windows 1–2430, on Ubuntu) used a code version whose `expand.grid()` ordering (or grid construction) differs from the current `scripts/01_prep_deforestation.R`. As a result, the `window_id` embedded in CSV/TIF filenames for windows 1–2430 does **not** correspond to the grid positions reconstructed by the current `expand.grid(start_row, start_col)` call. The resume run (windows 2431–3630) used the current code and has correct ID-to-position mapping. **Workaround in `03_assess_patches.R`**: instead of reconstructing the grid from `expand.grid()`, the script reads each window's actual geographic extent from `output/window_extents.csv` (recorded from the output rasters), which is immune to the ID ordering issue. This is critical for the boundary-based deduplication to work correctly.
+3. **Two window grids (explained 2026-12-27)**: windows 1–2430 are a complete scan by themselves: 5500 × 5500 cells, 45 rows × 54 columns, IDs running down the rows first. All 708 recorded extents fit this grid. The resume run (windows 2431–3630, plus 303 and 533) used the 4000-cell, 55 × 66 grid of the current `scripts/01_prep_deforestation.R`, so it scanned the eastern part a second time. Windows 303 and 533 of the first grid have no result, but no other window saw a patch centred in their core zones. The coverage notes above predate this.
 4. **Morphology naming**: The `apply_morph` parameter in `extract_patch_metrics()` controls only an *additional* dilation step (patch merging). The initial erosion→dilation noise-filter mask always runs unconditionally. The parameter name is misleading but the behavior is intentional.
 
-5. **Repeated patches in the boundary-filtered set (found 2026-12-23, not fixed)**: windows 1–2430 were extracted at 5500×5500 cells (step ~2,732), not 4000×4000, but `03_assess_patches.R` trims every window as if it were 4000. Core zones therefore overlap: 8,386 of the 9,376 "boundary-filtered" patches lie in 2–5 core zones, and at least 3,682 of them (118,083 of 256,825 km²) are near-identical repeats from another window.
+5. **Repeated patches in the boundary-filtered set (fixed 2026-12-27)**: `03_assess_patches.R` trimmed every window as if it were 4000 cells wide, so core zones of windows 1–2430 (5500 cells) overlapped and most patches were counted 2–5 times; it also mixed in the second scan (windows 2431–3630) and dropped some patches whose kept exact-repeat came from the wrong window. It now uses windows 1–2430 only, with core zones that tile the raster exactly: 6,859 patches, 143,318 km² (was 9,376 and 256,825 km²). Checked by labelling four 14,000 × 14,000 cell raster blocks directly: 1,170 of 1,172 patches matched, none extra. The script stops if repeats remain or whole patches are lost. The deduplicated list is `output/patches_deduplicated.csv`, which also replaces the raw per-window CSVs as the source of the stage 4 clustered weights. Extinction results from before this date used the repeated patches.
 
 ## Resource Settings (conservative, to avoid crashes)
 

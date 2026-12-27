@@ -31,16 +31,22 @@
 ### 9. Add option to remove morphotypes
 ### 10. Cross-check mammal data against Tigga's recommendations
 ### 11. Incorporate senstivity and uncertainty results into the main figure
+### 23. DECIDE: use GBIF individualCount as abundance? Curated files count every individual, GBIF records count once. Suggested: not for birds or camera traps, where the counts are sightings...OUTLINED 2026-12-27, not coded: rules in 2-ModellingAnimals/notes/GBIF_filter_notes.md
 
 ### 
 ###Things to do later:
-### 1. New simulations for linear model...In progress
-### 2. Reconcile probable overestimation of gamma in empirical data and consistent underestimation of gamma in simulation
-### 3. Differentiate Chao2 completeness from Chao1 completeness in simulations (add abundances?)...in progress
+### 1. New simulations for linear model...DONE
+### 2. Reconcile probable overestimation of gamma in empirical data and consistent underestimation of gamma in simulation...DONE
+### 3. Differentiate Chao2 completeness from Chao1 completeness in simulations (add abundances?)...DONE
 ### 4. Incorporate new Peru Blattodea data
-### 5. Use iChao1 instead of Chao1?
+### 5. Use iChao1 instead of Chao1?...not needed (DONE)
 ### 6. Consider options to speed up large range simulation (i.e., parallelizing the small species ranges individually first, and then breaking up inndividual large ranges across multple cores )....i noticed that moths parallelizes but flies didn't...so maybe this can be addressed
-### 7. Implement plant-animal correlation maximizer
+### 7. Implement plant-animal correlation maximizer, and auto-filter/autofiller options
+### 8. separate fill-ranges from buffer ranges options
+### 9. V2: machine learning and bayesian?
+### 10. simulate taxonomic bias and incorporate fix?/quantify error
+### 11. Add future deforestation
+### 12. Separate out BOLD data to include analysis of just barcode OTUs
 
 
 
@@ -144,6 +150,7 @@ check_status("odonata-curated")
 run_animal_model("odonata-curated", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                   completenessMethod ="Chao1",
+                  completenessStandIn = TRUE,
                  min_completeness = 0.65,
                  min_occurrences=5,
                  min_richness=21,
@@ -159,7 +166,7 @@ run_animal_model("odonata-curated", clean = FALSE, redo = FALSE,
                  simulate_ranges = "SkipUpper",
                  skipRawEndemism = FALSE,
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/odonata_curated/allCombined_CuratedOccurences_taxaFixed.csv")
+                 data_file = "data/odonata_curated/allCombined_CuratedOccurences_corrected.csv")
 print("=== Completed run_animal_model: odonata-curated ===")
 
 # --- Odonata (COMBINED) ---
@@ -167,6 +174,7 @@ check_status("odonata-combined")
 run_animal_model("odonata-combined", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.7,
                  min_occurrences=5,
                  min_richness=21,
@@ -183,14 +191,11 @@ run_animal_model("odonata-combined", clean = FALSE, redo = FALSE,
                  fit_params = c("amplitude", "meanlog","sdlog" ),
                  
                  fix_taxon_names = FALSE,
-                 data_file = "data/odonata-combined/combined_odonata-combined_taxaFixed.csv")
+                 # Curated + GBIF, combined at run time (2026-12-26) so each record is labelled
+                 # with its source and GBIF records are dropped where the curated data has the species.
+                 data_file = "data/odonata_curated/allCombined_CuratedOccurences_corrected.csv",
+                 secondary_data_file = "data/odonata/0059398-260226173443078_cleaned_taxaFixed.csv")
 print("=== Completed run_animal_model: odonata-combined ===")
-                 
-                 #fix_taxon_names = TRUE,
-                 #secondary_data_file = "data/odonata/0059398-260226173443078_cleaned_taxaFixed.csv",
-                 #data_file = "data/odonata_curated/allCombined_CuratedOccurences_taxaFixed.csv")
-# could replace the above with the single input file data/odonata-combined/combined_odonata-combined_taxaFixed.csv
-# but if any of the datasets get updated it is necessary to recombine them
 
 # # --- Free memory between organisms ---
 rm(list = ls())          # wipes the global env, incl. run_animal_model and coresNow
@@ -263,6 +268,7 @@ check_status("moths")
 run_animal_model("moths", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.35,
                  min_occurrences=30,
                  min_richness=40,
@@ -318,12 +324,14 @@ coresNow <- 55           # re-set the core count (rm removed it too)
 
 check_status("butterfl-curated")
 run_animal_model("butterfl-curated", clean = FALSE,
-                 data_file = "data/butterfl-curated/combined_butterfl-curated_taxaFixed.csv",
-                 # data_file = "data/butterfl-curated/combinedCuratedOccur_cleaned.csv",
-                 # secondary_data_file = "data/butterflies/0078048-260226173443078_cleaned.csv",
+                 # Curated + GBIF, combined at run time (2026-12-26) so each record is labelled
+                 # with its source and GBIF records are dropped where the curated data has the species.
+                 data_file = "data/butterfl-curated/combinedCuratedOccur_cleaned_taxaFixed.csv",
+                 secondary_data_file = "data/butterflies/0078048-260226173443078_cleaned_taxaFixed.csv",
                  
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.55,
                  min_occurrences=5,
                  min_richness=200,
@@ -383,7 +391,7 @@ run_animal_model("DungBeetles", clean = FALSE, redo = FALSE,
                  completenessMethod ="Chao1",
                  min_completeness = 0.65,
                  min_occurrences=5,
-                 min_richness=30,
+                 min_richness=20, # 2026-12-27: was 30, set for all scarabs; only ~8 cells pass at 30 now that the file is dung beetles only
                  fill_plants = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
@@ -392,7 +400,7 @@ run_animal_model("DungBeetles", clean = FALSE, redo = FALSE,
                  simulateNCores=coresNow,
                  simulate_ranges = "SkipUpper",
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/dungb/0065336-260226173443078_cleaned_taxaFixed.csv")
+                 data_file = "data/dungb/0065336-260226173443078_cleaned_taxaFixed_dungBeetlesOnly.csv")
 print("=== Completed run_animal_model: DungBeetles ===")
 
 
@@ -402,6 +410,7 @@ check_status("dungb_combined")
 run_animal_model("dungb_combined", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.75,
                  min_occurrences=20,
                  min_richness=20,
@@ -422,6 +431,7 @@ check_status("dungb_curated")
 run_animal_model("dungb_curated", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.65,
                  min_occurrences=20,
                  min_richness=20,
@@ -441,6 +451,7 @@ check_status("dungb_curated2")
 run_animal_model("dungb_curated2", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.35,
                  min_occurrences=20,
                  min_richness=10,
@@ -705,6 +716,7 @@ run_animal_model("ants_combined", clean = FALSE, redo = FALSE,
                  fill_plants = FALSE, # unfilled for all insects, filled for birds (2026-12-24)
                  animalFilterType = "extraStrict", # 2026-12-03: was "strict"; extraStrict applies the filter even if < 30 cells remain
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.7,
                  min_richness = 75, # 2026-12-03: was 80
                  useSamplingExtension=TRUE,
@@ -723,6 +735,7 @@ check_status("bees_combined")
 run_animal_model("bees_combined", clean = FALSE, redo = FALSE,
                  animalFilterType = "extraStrict",
                  completenessMethod ="Chao1",
+                 completenessStandIn = TRUE,
                  min_completeness = 0.55,
                  min_occurrences = 40,
                  min_richness = 25,

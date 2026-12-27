@@ -162,7 +162,8 @@ compile_workflow_diagram <- function(organism = "butterflies",
   ext_file <- file.path(org_ext, "summary_all_models.csv")
   if (file.exists(ext_file)) {
     ext <- read.csv(ext_file)
-    r <- ext[ext$scenario == "FreqBoundary" & ext$model == "Clustered", ]
+    r <- ext[ext$scenario == PUB_SETTINGS$headline$scenario &
+               ext$model == PUB_SETTINGS$headline$model, ]
     if (nrow(r)) med_lost <- as.character(round(r$median_spp_lost[1]))
   }
 

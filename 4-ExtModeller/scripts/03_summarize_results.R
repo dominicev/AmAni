@@ -230,6 +230,12 @@ threshold_cols <- c("n_reduced_20", "n_reduced_50", "n_reduced_75",
 
 if (all(threshold_cols %in% names(all_reps))) {
 
+  # 30, 70 and 80% are tracked since 2026-12-27; older replicate files lack them
+  threshold_cols <- c("n_reduced_20", "n_reduced_30", "n_reduced_50", "n_reduced_70",
+                      "n_reduced_75", "n_reduced_80", "n_reduced_90", "n_reduced_95",
+                      "n_reduced_99", "n_reduced_100")
+  threshold_cols <- intersect(threshold_cols, names(all_reps))
+
   threshold_summary <- all_reps |>
     group_by(model, scenario) |>
     summarise(
@@ -279,8 +285,11 @@ if (file.exists(neutral_rr_file) && file.exists(clustered_rr_file)) {
     summarise(
       n_species       = n(),
       reduced_ge_20   = sum(pct_range_lost >= 0.20),
+      reduced_ge_30   = sum(pct_range_lost >= 0.30),
       reduced_ge_50   = sum(pct_range_lost >= 0.50),
+      reduced_ge_70   = sum(pct_range_lost >= 0.70),
       reduced_ge_75   = sum(pct_range_lost >= 0.75),
+      reduced_ge_80   = sum(pct_range_lost >= 0.80),
       reduced_ge_90   = sum(pct_range_lost >= 0.90),
       reduced_ge_95   = sum(pct_range_lost >= 0.95),
       reduced_ge_99   = sum(pct_range_lost >= 0.99),

@@ -130,17 +130,16 @@ cat("Total species:", length(unique(simAnimalObj$scientificName)), "\n")
 # This makes deforestation spatially realistic: grid cells in the "arc of
 # deforestation" are much more likely to be hit than remote interior cells.
 
-# load patch centroids from the boundary-filtered CSV files
-patch_csv_dir <- paste0(dirname(getwd()), "/3-ExtPredictor/output/deforestTileOutStats")
-patch_csvs <- list.files(
-  path = patch_csv_dir,
-  pattern = "^w[0-9]+\\.patch_metrics\\.csv$",
-  full.names = TRUE
-)
-
-# read all patch CSVs and combine
-all_patch_data <- do.call(rbind, lapply(patch_csvs, read.csv))
-cat("Loaded", nrow(all_patch_data), "raw patch records\n")
+# load the deduplicated patches (one row per real patch, written by
+# 3-ExtPredictor/scripts/03_assess_patches.R). The raw per-window CSVs must not
+# be used here: windows overlap, so they hold most patches several times, and
+# unevenly across the region.
+patch_file <- paste0(dirname(getwd()), "/3-ExtPredictor/output/patches_deduplicated.csv")
+if (!file.exists(patch_file)) {
+  stop("Missing ", patch_file, "; run 3-ExtPredictor/scripts/03_assess_patches.R first.")
+}
+all_patch_data <- read.csv(patch_file)
+cat("Loaded", nrow(all_patch_data), "deduplicated patches\n")
 
 # create sf from centroids (lon/lat WGS84, despite extraction using EPSG:5880
 # for area calculations, the centroids were written in geographic coordinates)

@@ -407,9 +407,9 @@ summarize_organism <- function(organism, output_dir = NULL) {
   extinct_clustered <- NA_real_
   if (file.exists(ext_file)) {
     ext_data <- read.csv(ext_file)
-    # Extinct count for the composition column: FreqBoundary / Clustered median.
-    ext_row <- ext_data[ext_data$scenario == "FreqBoundary" &
-                          ext_data$model == "Clustered", ]
+    # Extinct count for the composition column: headline model / scenario median.
+    ext_row <- ext_data[ext_data$scenario == PUB_SETTINGS$headline$scenario &
+                          ext_data$model == PUB_SETTINGS$headline$model, ]
     if (nrow(ext_row) > 0) extinct_clustered <- ext_row$median_spp_lost[1]
   }
   # NOTE: the standalone "Species Lost Under Deforestation" panel
@@ -434,7 +434,7 @@ summarize_organism <- function(organism, output_dir = NULL) {
   # Column 1 ("Composition"): proportion of species observed, predicted-but-
   # unsampled, and projected extinct. Predicted uses the midpoint of the gamma
   # error bars (NOT the total best estimate). Column 2 ("IUCN threat"): the
-  # IUCN Red List category breakdown (Clustered / FreqBoundary), colored with
+  # IUCN Red List category breakdown (headline model / scenario), colored with
   # the IUCN colour scheme.
   iucn_file <- list.files(org_ext,
     pattern = "iucn_threat_classification_data\\.rds$", full.names = TRUE)
@@ -458,7 +458,8 @@ summarize_organism <- function(organism, output_dir = NULL) {
   if (length(iucn_file) > 0) {
     iucn_data <- readRDS(iucn_file[which.max(file.mtime(iucn_file))])
     iucn_counts <- iucn_data$counts |>
-      dplyr::filter(model == "Clustered", scenario == "FreqBoundary")
+      dplyr::filter(model == PUB_SETTINGS$headline$model,
+                    scenario == PUB_SETTINGS$headline$scenario)
     if (nrow(iucn_counts) > 0) {
       iucn_df <- tibble::tibble(
         column   = "IUCN threat",

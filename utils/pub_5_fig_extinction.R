@@ -3,8 +3,8 @@
 #                      each split by organism (panel c of the figure)
 #   fig_iucn_stack()   earlier panel c, no longer used in the figure:
 #                      IUCN composition (100% stacked, Figure 2 organisms, mean
-#                      species per simulation across all spatial models x
-#                      scenarios) with ribbons into a second column that
+#                      species per simulation across the spatial models, headline
+#                      scenario only) with ribbons into a second column that
 #                      expands VU, EN, CR and Extinct, and a third column that
 #                      splits each of those by organism
 
@@ -36,13 +36,16 @@ fig3_organisms <- function(pub, value_col = "gamma_lower",
 }
 
 # Mean species count per IUCN category for the Figure 2 organisms: each
-# organism's counts are summed over models x scenarios and divided by the
-# number of simulations, then (if `by` is NULL) summed over organisms. CR/EX
+# organism's counts for `scenario` (default the headline scenario,
+# PUB_SETTINGS$headline) are summed over the spatial models and divided by the
+# number of models, then (if `by` is NULL) summed over organisms. CR/EX
 # is split into critically endangered (CR) and completely lost (Ext, 100%
 # range loss). Ext is the modelled species loss (pub$extinction$median_spp_lost)
 # for the same organism x model x scenario; CR = CR/EX - Ext.
-.iucn_pooled_counts <- function(pub, value_col = "gamma_lower", by = NULL) {
+.iucn_pooled_counts <- function(pub, value_col = "gamma_lower", by = NULL,
+                                scenario = PUB_SETTINGS$headline$scenario) {
   pub <- .with_hym_ratios(pub, value_col)
+  pub$iucn <- pub$iucn[pub$iucn$scenario %in% scenario, ]
   orgs <- fig3_organisms(pub, value_col)
   no_iucn <- setdiff(orgs, pub$iucn$organism)
   # Warn once per figure (fig_iucn_stack() calls this with by = NULL first)

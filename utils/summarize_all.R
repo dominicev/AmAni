@@ -211,9 +211,10 @@ message("  Wrote: combined_gamma_richness.csv")
 
 # --- 3. Extinction comparison figures ---------------------------------------
 
-# 3a. Median species lost by organism and spatial model (FreqBoundary only)
+# 3a. Median species lost by organism and spatial model (headline scenario,
+# PUB_SETTINGS$headline)
 plot_data <- extinction_summary |>
-  filter(scenario == "FreqBoundary")
+  filter(scenario == PUB_SETTINGS$headline$scenario)
 
 if (nrow(plot_data) > 0) {
   pdf(file.path(summary_dir, paste0("species_lost_by_organism_", timestamp, ".pdf")),
@@ -223,7 +224,7 @@ if (nrow(plot_data) > 0) {
     geom_col(position = position_dodge(width = 0.8), width = 0.7) +
     geom_errorbar(aes(ymin = q25_spp_lost, ymax = q75_spp_lost),
                   position = position_dodge(width = 0.8), width = 0.25) +
-    labs(title = "Median Species Lost Under Deforestation (FreqBoundary)",
+    labs(title = paste0("Median Species Lost Under Deforestation (", PUB_SETTINGS$headline$scenario, ")"),
          x = NULL, y = "Species lost (median, IQR)",
          fill = "Spatial model") +
     theme_minimal() +
@@ -289,7 +290,8 @@ if (any(!is.na(gamma_summary$gamma_richness))) {
   # 3c-ii. Single stacked column per organism, partitioned into observed,
   # additional predicted (unsampled), and projected extinct species.
   extinct_by_org <- extinction_summary |>
-    dplyr::filter(scenario == "FreqBoundary", model == "Clustered") |>
+    dplyr::filter(scenario == PUB_SETTINGS$headline$scenario,
+                  model == PUB_SETTINGS$headline$model) |>
     dplyr::select(organism, extinct = median_spp_lost)
 
   stacked <- gamma_plot |>
@@ -326,7 +328,8 @@ if (any(!is.na(gamma_summary$gamma_richness))) {
         "Predicted (unsampled)" = "#2d6a4f",
         "Extinct (projected)" = "#c1121f")) +
       labs(title = "Species Composition by Organism (proportional)",
-           subtitle = "Columns scaled to 100%; label = total species incl. projected extinctions. Extinct = FreqBoundary/Clustered median",
+           subtitle = paste0("Columns scaled to 100%; label = total species incl. projected extinctions. Extinct = ",
+                             PUB_SETTINGS$headline$scenario, "/", PUB_SETTINGS$headline$model, " median"),
            x = NULL, y = "Percent of total", fill = NULL) +
       theme_minimal() +
       theme(axis.text.x = element_text(angle = 30, hjust = 1))
@@ -367,7 +370,7 @@ if (nrow(ratio_data) > 0) {
 
 
 # 3e. IUCN threat classification stacked bars across organisms
-# Collects per-organism IUCN threat data (Clustered / FreqBoundary) and
+# Collects per-organism IUCN threat data (headline model / scenario) and
 # produces two summary figures:
 #   i.  Proportional stacked bar
 #   ii. Absolute stacked bar on log scale with species counts labeled
@@ -379,7 +382,8 @@ iucn_all <- map_dfr(organisms, function(org) {
   if (length(iucn_file) == 0) return(NULL)
   iucn_data <- readRDS(iucn_file[which.max(file.mtime(iucn_file))])
   iucn_data$counts |>
-    dplyr::filter(model == "Clustered", scenario == "FreqBoundary") |>
+    dplyr::filter(model == PUB_SETTINGS$headline$model,
+                  scenario == PUB_SETTINGS$headline$scenario) |>
     dplyr::mutate(organism = organism_label(org))
 })
 
@@ -400,7 +404,7 @@ if (nrow(iucn_all) > 0) {
     scale_y_continuous(labels = scales::percent, limits = c(0, NA)) +
     scale_fill_manual(values = iucn_cols, drop = FALSE, name = "IUCN Category") +
     labs(title = "IUCN Threat Classification by Organism (Proportional)/nBased on past deforestation only",
-         subtitle = "Clustered model, FreqBoundary scenario",
+         subtitle = paste0(PUB_SETTINGS$headline$model, " model, ", PUB_SETTINGS$headline$scenario, " scenario"),
          x = NULL, y = "Proportion of species") +
     theme_minimal() +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
@@ -424,7 +428,7 @@ if (nrow(iucn_all) > 0) {
                        expand = expansion(mult = c(0, 0.1))) +
     scale_fill_manual(values = iucn_cols, drop = FALSE, name = "IUCN Category") +
     labs(title = "IUCN Threat Classification by Organism\nnBased on past deforestation only",
-         subtitle = "Clustered model, FreqBoundary scenario",
+         subtitle = paste0(PUB_SETTINGS$headline$model, " model, ", PUB_SETTINGS$headline$scenario, " scenario"),
          x = NULL, y = "Number of species") +
     theme_minimal() +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
@@ -1222,9 +1226,9 @@ message("Output directory: ", summary_dir)
 cat("\nGamma Richness Estimates:\n")
 print(gamma_summary, n = Inf)
 
-cat("\nExtinction Summary (FreqBoundary, median species lost):\n")
+cat("\nExtinction Summary (", PUB_SETTINGS$headline$scenario, ", median species lost):\n", sep = "")
 extinction_summary |>
-  filter(scenario == "FreqBoundary") |>
+  filter(scenario == PUB_SETTINGS$headline$scenario) |>
   dplyr::select(organism, model, median_spp_lost, q25_spp_lost, q75_spp_lost) |>
   as.data.frame() |>
   print()

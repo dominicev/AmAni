@@ -90,8 +90,10 @@ compute_range_reduction <- function(final_table, baseline_ranges) {
 
 # Count species meeting each range-reduction threshold.
 # Returns a named integer vector (n_reduced_20, ..., n_reduced_100).
-RANGE_REDUCTION_THRESHOLDS <- c(0.20, 0.50, 0.75, 0.90, 0.95, 0.99, 1.00)
-RANGE_REDUCTION_NAMES      <- paste0("n_reduced_", c("20","50","75","90","95","99","100"))
+# 50/70/90 are the IUCN A1 cutoffs (in use); 30/50/80 are the A2 cutoffs, tracked so
+# that A2 can be applied later without rerunning the simulations (2026-12-27).
+RANGE_REDUCTION_THRESHOLDS <- c(0.20, 0.30, 0.50, 0.70, 0.75, 0.80, 0.90, 0.95, 0.99, 1.00)
+RANGE_REDUCTION_NAMES      <- paste0("n_reduced_", c("20","30","50","70","75","80","90","95","99","100"))
 
 count_range_thresholds <- function(species_rr) {
   counts <- vapply(
@@ -591,8 +593,11 @@ sefd_combine <- function(idx, parts) {
     n_pop_lost_total = idx$n_rows - n_kept,
     n_spp_lost_total = idx$n_sp - sum(sp_count > 0),
     n_reduced_20  = unname(tc["n_reduced_20"]),
+    n_reduced_30  = unname(tc["n_reduced_30"]),
     n_reduced_50  = unname(tc["n_reduced_50"]),
+    n_reduced_70  = unname(tc["n_reduced_70"]),
     n_reduced_75  = unname(tc["n_reduced_75"]),
+    n_reduced_80  = unname(tc["n_reduced_80"]),
     n_reduced_90  = unname(tc["n_reduced_90"]),
     n_reduced_95  = unname(tc["n_reduced_95"]),
     n_reduced_99  = unname(tc["n_reduced_99"]),
