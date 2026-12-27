@@ -237,6 +237,109 @@ compute_cell_stats <- function(
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+#' Stand-in completeness for sites without abundance data
+#'
+#' Checklists record each species once, so Chao1 sees only singletons and calls
+#' the site badly undersampled. For those sites, completeness is borrowed from
+#' the most similar sites of the same dataset that do have repeat records:
+#' closest in richness, favouring those nearby.
+#'
+#' A site lacks abundance data when (1) curated (non-GBIF) records hold at least
+#' half of its species, (2) it has at least \code{min_species} species, and
+#' (3) fewer than \code{max_repeat} of its curated species x place pairs have
+#' more than one record. Sites with real counts have 0.23 or more (2026-12-27;
+#' sites with 20+ species). GBIF-only sites are never replaced: few repeats
+#' there do mean poor sampling.
+#'
+#' Donor score = |log richness ratio| / log(1.25) + distance / \code{km_scale},
+#' i.e. 300 km counts as much as a 25% difference in richness. The stand-in is
+#' the weighted mean of the \code{n_donors} lowest scores. A site keeps its own
+#' estimate if that is higher, because checklists bias Chao1 downwards.
+#' Tested by hiding the counts of 61 curated sites: mean error 0.26 (own
+#' checklist estimate), 0.13 (richness only), 0.10 (richness + distance), 0.09
+#' (the higher of own and stand-in).
+#'
+#' @param occ_data   \code{sf} points in a metric CRS with \code{grid_id} and
+#'   \code{Morphotype}. Without a \code{source} column all records count as curated.
+#' @param cell_stats \code{compute_cell_stats()$cell_stats} for the same records.
+#' @return List: \code{cell_stats} with completeness (and richness_est) replaced,
+#'   and \code{standins}, one row per site without abundance data (or NULL).
+# ─────────────────────────────────────────────────────────────────────────────
+apply_completeness_standin <- function(occ_data, cell_stats,
+                                       min_species = 10, max_repeat = 0.10,
+                                       n_donors = 5, km_scale = 300) {
+  if (!inherits(occ_data, "sf") || isTRUE(sf::st_is_longlat(occ_data))) {
+    stop("apply_completeness_standin() needs sf points in a metric projection.")
+  }
+  xy  <- sf::st_coordinates(occ_data)
+  occ <- data.table::data.table(grid_id = occ_data$grid_id, species = occ_data$Morphotype,
+                                x = xy[, 1], y = xy[, 2])
+  occ$curated <- if ("source" %in% names(occ_data)) {
+    !toupper(trimws(occ_data$source)) %in% "GBIF"
+  } else TRUE
+
+  # Share of species x place pairs with repeat records, curated records only
+  pairs   <- occ[curated == TRUE, .(n = .N),
+                 by = .(grid_id, species, x = round(x), y = round(y))]
+  curated <- pairs[, .(repeat_share = mean(n > 1), curated_species = data.table::uniqueN(species)),
+                   by = grid_id]
+  centre  <- occ[, .(x = mean(x) / 1000, y = mean(y) / 1000), by = grid_id]
+
+  sites <- merge(data.table::as.data.table(cell_stats)[, .(grid_id, n_species, completeness)],
+                 centre, by = "grid_id")
+  sites <- merge(sites, curated, by = "grid_id", all.x = TRUE)
+  sites[, no_counts := !is.na(repeat_share) & curated_species >= n_species / 2 &
+          n_species >= min_species & repeat_share < max_repeat]
+  targets <- sites[no_counts == TRUE]
+  donors  <- sites[no_counts == FALSE & n_species >= min_species & is.finite(completeness)]
+
+  if (nrow(targets) == 0) {
+    message("  Completeness stand-in: every curated site has repeat records; nothing replaced.")
+    return(list(cell_stats = cell_stats, standins = NULL))
+  }
+  if (nrow(donors) < 3) {
+    warning("Completeness stand-in: only ", nrow(donors), " site(s) with abundance data; ",
+            nrow(targets), " site(s) without it keep their own estimate.", call. = FALSE)
+    return(list(cell_stats = cell_stats, standins = NULL))
+  }
+
+  standins <- data.table::rbindlist(lapply(seq_len(nrow(targets)), function(i) {
+    t     <- targets[i]
+    ratio <- abs(log(donors$n_species / t$n_species))
+    km    <- sqrt((donors$x - t$x)^2 + (donors$y - t$y)^2)
+    score <- ratio / log(1.25) + km / km_scale
+    k     <- order(score)[seq_len(min(n_donors, nrow(donors)))]
+    data.table::data.table(
+      grid_id = t$grid_id, n_species = t$n_species, repeat_share = t$repeat_share,
+      own_completeness = t$completeness,
+      standin_completeness = stats::weighted.mean(donors$completeness[k], 1 / (0.25 + score[k])),
+      donor_grid_ids = paste(donors$grid_id[k], collapse = ";"),
+      donor_species  = paste(donors$n_species[k], collapse = ";"),
+      donor_km       = paste(round(km[k]), collapse = ";"),
+      # Typical donor has under half or over twice the site's richness
+      weak_match     = stats::median(ratio[k]) > log(2)
+    )
+  }))
+  standins[, completeness_used := pmax(own_completeness, standin_completeness, na.rm = TRUE)]
+
+  row <- match(standins$grid_id, cell_stats$grid_id)
+  cell_stats$completeness[row] <- standins$completeness_used
+  has_est <- !is.na(cell_stats$richness_est[row])   # NA for the Coverage method
+  cell_stats$richness_est[row[has_est]] <-
+    cell_stats$n_species[row[has_est]] / standins$completeness_used[has_est]
+
+  message("  Completeness stand-in: ", nrow(standins), " site(s) without abundance data; ",
+          sum(standins$standin_completeness > standins$own_completeness, na.rm = TRUE),
+          " use similar sites, the rest keep their own higher estimate.")
+  if (any(standins$weak_match)) {
+    warning("Completeness stand-in: no sites of similar richness for grid cell(s) ",
+            paste(standins$grid_id[standins$weak_match], collapse = ", "),
+            "; their stand-in values are unreliable.", call. = FALSE)
+  }
+  list(cell_stats = cell_stats, standins = as.data.frame(standins))
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 #' Compute Chao2 (incidence-based) sampling completeness across sites
 #'
 #' Chao1/ACE/Coverage (see \code{compute_cell_stats()}) estimate completeness

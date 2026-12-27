@@ -131,11 +131,10 @@ animal_grid<-rename_grid_id(animal_grid)
 
 animal_endemism <- animal_grid %>%
   group_by(Morphotype) %>%  
-  mutate(total_occurrences = n()) %>%  # Count total occurrences per species
+  filter(n_distinct(grid_id) == 1) %>%  # Keep only species that appear in ONE grid cell (however many records)
   ungroup() %>%
-  filter(total_occurrences == 1) %>%  # Keep only species that appear in ONE grid
   group_by(grid_id) %>%
-  summarize(animal_endemism_count = n(), .groups = "drop")  # Count unique species per grid cell
+  summarize(animal_endemism_count = n_distinct(Morphotype), .groups = "drop")  # Count unique species per grid cell
 
 
 animal_endemism<-rename_grid_id(animal_endemism)

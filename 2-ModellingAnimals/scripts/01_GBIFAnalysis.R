@@ -83,7 +83,8 @@ print(paste0("There are ", toString( length(file_headers)), " header columns in 
 desired_columns <- c("gbifID", "species", "taxonRank", "scientificName",
                      "decimalLatitude", "decimalLongitude",
                      "coordinateUncertaintyInMeters", "occurrenceStatus", "issue",
-                     "establishmentMeans", "year")
+                     "establishmentMeans", "year",
+                     "source")  # combined files: "GBIF" or the curated dataset
 
 #Only select the columns that are actually present in the file
 columns_to_keep <- intersect(desired_columns, file_headers)
@@ -102,9 +103,32 @@ if (!"species" %in% names(gbif_raw) && "scientificName" %in% names(gbif_raw)) {
   data.table::setnames(gbif_raw, "scientificName", "species")
 } else if ("species" %in% names(gbif_raw) && "scientificName" %in% names(gbif_raw)) {
   # Fill blank/NA species values from scientificName
-  gbif_raw[is.na(species) | species == "", species := scientificName]
+  # (not a genus or family alone, which would count as a species; same rule as read_any()
+  # in AmAni.manager.R)
+  gbif_raw[(is.na(species) | species == "") &
+             grepl("^[A-Z]\\S+ (\\([A-Z][a-z]+\\) )?(?!(de|da|do|du|van|von|den|der) )[a-z]",
+                   scientificName, perl = TRUE),
+           species := scientificName]
 }
+# From here on `species` holds the best name; without scientificName no later step can
+# use the uncorrected one by mistake
+if (all(c("species", "scientificName") %in% names(gbif_raw))) gbif_raw[, scientificName := NULL]
 
+# Extra spaces in a name would make one species count as two (all datasets,
+# including curated files that did not go through clean_gbif())
+gbif_raw[, species := trimws(gsub("\\s+", " ", species))]
+# Fossils, humans, domestic and introduced animals: clean_gbif() removes them from GBIF
+# data; this does the same for curated files and files cleaned before 2026-12-27. The lists
+# are in 00_cleanGBIF.R. Lama glama stays, because clean_gbif() leaves only wild guanacos.
+if (!exists("introduced_species") || !exists("at_region_midpoint")) source("scripts/00_cleanGBIF.R")
+unwanted_species <- setdiff(c(extinct_species, domestic_species, introduced_species), "Lama glama")
+n_unwanted <- sum(gbif_raw$species %in% unwanted_species)
+if (n_unwanted > 0) {
+  message("  Removed ", n_unwanted, " records of ",
+          length(intersect(gbif_raw$species, unwanted_species)),
+          " extinct, domestic or introduced species")
+  gbif_raw <- gbif_raw[!species %in% unwanted_species]
+}
 # Coordinates may arrive as character columns (e.g. from curated CSVs), and
 # some rows contain non-decimal formats (DMS strings, blanks, literal "NA")
 # that silently become NA on coercion. Catch that here — before filtering —
@@ -112,6 +136,13 @@ if (!"species" %in% names(gbif_raw) && "scientificName" %in% names(gbif_raw)) {
 # inside st_as_sf().
 gbif_raw[, decimalLatitude := suppressWarnings(as.numeric(decimalLatitude))]
 gbif_raw[, decimalLongitude := suppressWarnings(as.numeric(decimalLongitude))]
+
+# Records placed at the midpoint of a country or state (region_midpoints in 00_cleanGBIF.R)
+at_midpoint <- at_region_midpoint(gbif_raw$decimalLongitude, gbif_raw$decimalLatitude)
+if (any(at_midpoint)) {
+  message("  Removed ", sum(at_midpoint), " records placed at the midpoint of a country or state")
+  gbif_raw <- gbif_raw[!at_midpoint]
+}
 
 n_bad_coords <- sum(is.na(gbif_raw$decimalLatitude) | is.na(gbif_raw$decimalLongitude))
 if (n_bad_coords > 0) {
@@ -154,6 +185,22 @@ animal_grid <- st_join(animal_sf, grid_sf, join = st_within) |>
 
 # Map "species" to "Morphotype" so downstream scripts work unchanged
 animal_grid$Morphotype <- animal_grid$species
+
+# Combined curated + GBIF files: where a curated dataset already has a species in
+# a grid cell, drop the GBIF records of that species in that cell, so a specimen
+# held by both sources is not counted twice. GBIF records of the species in other
+# cells are kept (they carry its range), and repeated curated rows are all kept.
+# Needs the `source` column written by the curation scripts and by
+# run_animal_model(secondary_data_file = ...).
+if ("source" %in% names(animal_grid)) {
+  from_gbif    <- toupper(trimws(animal_grid$source)) %in% "GBIF"
+  species_cell <- paste(animal_grid$grid_id, animal_grid$Morphotype, sep = "|")
+  overlapping  <- from_gbif & species_cell %in% species_cell[!from_gbif]
+  message("  GBIF records dropped (species already in the curated data for that cell): ",
+          sum(overlapping), " of ", sum(from_gbif))
+  animal_grid <- animal_grid[!overlapping, ]
+  rm(from_gbif, species_cell, overlapping)
+}
 
 message("  Records within Amazon grid: ", nrow(animal_grid),
         " (", n_distinct(animal_grid$Morphotype), " species)")

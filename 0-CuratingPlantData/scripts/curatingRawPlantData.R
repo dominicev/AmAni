@@ -20,12 +20,18 @@ library(tidyterra)
 library(ggplot2)
 library(elevatr)
 library(terra)
+library(rnaturalearth)
 
 zip_file <- file.path("data", "0017480-250310093411724.zip")
 
 # GBIF simple-CSV downloads are tab-delimited and unquoted despite the .csv
 # name; ~10k records have a field starting with an unmatched '"', so turn off
 # quote handling to stop fread from merging fields/lines.
+specimen_columns <- c(
+  "institutionCode", "collectionCode", "catalogNumber",
+  "recordNumber", "recordedBy", "identifiedBy", "dateIdentified", "typeStatus",
+  "individualCount", "locality", "depth", "establishmentMeans"
+)
 data <- fread(
   zip_file,
   sep = "\t",
@@ -44,8 +50,14 @@ data <- fread(
     "year",
     "occurrenceStatus",
     "basisOfRecord",
-    "issue"
-  )
+    "issue",
+    # Specimen details, only used to recognise identical records
+    specimen_columns,
+    # Only used to recognise copies published in a second dataset
+    "datasetKey"
+  ),
+  # As text, so that blanks stay blank and leading zeros count
+  colClasses = list(character = c("catalogNumber", "recordNumber", "eventDate"))
 )
 
 message("--- Stage 0: Curating Plant Data ---")
@@ -127,12 +139,64 @@ rm(passes)
 message("Country/province centroid records removed: ", n_before - nrow(data),
         " | Remaining: ", format(nrow(data), big.mark = ","))
 
-# Pre-pass: drop exact duplicates of the raw name + lat + lon to shrink the
-# spatial steps. The definitive duplicate filter runs after name cleaning and
-# WFO correction (below), so author/variety/synonym variants are also caught.
+# Remove records at the country and state midpoints that herbaria really use.
+# Independent of the centroid filter above, which knows only its own reference
+# centroids and misses these (list and explanation in plantRegionMidpoints.R).
+remove_plant_midpoints <- TRUE
+midpoint_buffer_m <- 1000
+if (remove_plant_midpoints) {
+  source("scripts/utils/plantRegionMidpoints.R")
+  n_before <- nrow(data)
+  data <- data[!at_plant_midpoint(decimalLongitude, decimalLatitude, midpoint_buffer_m)]
+  message("Known country/state midpoint records removed: ",
+          format(n_before - nrow(data), big.mark = ","),
+          " | Remaining: ", format(nrow(data), big.mark = ","))
+}
+
+# Pre-pass: drop records identical in every column about the specimen (blanks
+# match blanks), as in 00_cleanGBIF.R filter 11. Records that differ in anything (date,
+# catalogue number, ...) are separate specimens and are kept. Until 2026-12-26 one
+# record was kept per name x coordinate.
+# `record_key` numbers the distinct combinations of everything except the name, so
+# the specimen columns can be dropped here and the check repeated after name
+# cleaning and WFO correction (below), which catches copies of one record filed
+# under author/variety/synonym variants of a name. The dataset is not compared.
 n_before <- nrow(data)
-data <- unique(data, by = c("scientificName", "decimalLatitude", "decimalLongitude"))
-message("Exact raw-name spatial duplicates removed: ",
+data[, record_key := .GRP, by = setdiff(names(data), c("scientificName", "datasetKey"))]
+# For the second-dataset check after name standardisation (as in 00_cleanGBIF.R
+# filter 12): `catalogue_key` numbers each coordinate x catalogue number (NA when
+# the number is blank) and `dataset_id` each dataset. Numbers instead of text to
+# save memory.
+data[, dataset_id := .GRP, by = datasetKey]
+data[!is.na(catalogNumber) & trimws(catalogNumber) != "",
+     catalogue_key := .GRP, by = .(decimalLatitude, decimalLongitude, catalogNumber)]
+# For the duplicate-sheet check after name standardisation: `collection_key`
+# numbers each collection event, i.e. coordinates x day x collecting number.
+#   * Numbers are compared as letters and digits only ("1234-A" = "1234 a") and
+#     must contain a digit ("s.n." and blanks are not numbers).
+#   * With a full date the collector is not compared, because herbaria write it
+#     differently: of the matches where it differs, 97% share a name and < 2%
+#     look unrelated (checked 2026-12-27).
+#   * Without a full date (blank, year or month only, or a range) a match could
+#     be chance, so the collector must agree too, ignoring case, accents and
+#     punctuation.
+# Records without a usable number (or undated and without collector) get NA and
+# are never treated as duplicate sheets.
+data[, `:=`(coll_day = fcoalesce(as.character(eventDate), ""),
+            coll_number = toupper(gsub("[^A-Za-z0-9]", "", fcoalesce(recordNumber, ""))),
+            coll_name = "")]
+data[, full_date := grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[^/]*)?$", coll_day)]
+data[full_date == TRUE, coll_day := substr(coll_day, 1, 10)]  # drop the time of day
+data[full_date == FALSE,
+     coll_name := gsub("[^a-z0-9]", "", tolower(stringi::stri_trans_general(
+       fcoalesce(as.character(recordedBy), ""), "Latin-ASCII")))]
+data[grepl("[0-9]", coll_number) & (full_date | coll_name != ""),
+     collection_key := .GRP,
+     by = .(decimalLatitude, decimalLongitude, coll_day, coll_number, coll_name)]
+data[, c(specimen_columns, "datasetKey", "coll_day", "coll_number", "coll_name",
+         "full_date") := NULL]
+data <- unique(data, by = c("scientificName", "record_key"))
+message("Identical records removed (raw names): ",
         format(n_before - nrow(data), big.mark = ","),
         " | Remaining: ", format(nrow(data), big.mark = ","))
 #head(data)
@@ -244,7 +308,8 @@ occ_grid <- st_join(data_filtered, grid_sf_4326, left = FALSE)
 # [Speedup A] Drop geometry and switch to data.table for all aggregation
 # and name cleaning — geometry is only needed for final output.
 occ_dt <- as.data.table(st_drop_geometry(occ_grid))
-occ_dt <- occ_dt[, .(grid_id, scientificName, decimalLatitude, decimalLongitude)]
+occ_dt <- occ_dt[, .(grid_id, scientificName, decimalLatitude, decimalLongitude,
+                     record_key, catalogue_key, dataset_id, collection_key)]
 rm(occ_grid, data_filtered, data_sf, grid_sf_4326)
 gc()
 
@@ -333,16 +398,97 @@ occ_dt[wfo_lookup, on = .(scientificName = old_name), corrected_name := i.correc
 occ_dt[!is.na(corrected_name) & corrected_name != "", scientificName := corrected_name]
 occ_dt[, corrected_name := NULL]
 
-# Remove exact spatial duplicates (same standardised species + lat + lon).
-# Done after name cleaning and WFO correction, as in 00_cleanGBIF.R, so records
-# that differed only by author, infraspecific rank or synonym are not counted
-# twice — `count` feeds the f1/f2 singleton/doubleton terms in
-# computeCompleteness.R.
+# Remove identical records again now that names are standardised, so copies that
+# differed only by author, infraspecific rank or synonym are not counted twice.
+# `count` below is therefore a number of specimens; it feeds the f1/f2
+# singleton/doubleton terms in computeCompleteness.R. grid_id is part of the
+# check because a record on a cell border can fall in two cells.
 n_before <- nrow(occ_dt)
-occ_dt <- unique(occ_dt, by = c("scientificName", "decimalLatitude", "decimalLongitude"))
-message("Exact spatial duplicates (standardised names) removed: ",
+occ_dt <- unique(occ_dt, by = c("scientificName", "record_key", "grid_id"))
+occ_dt[, record_key := NULL]
+message("Identical records removed (standardised names): ",
         format(n_before - nrow(occ_dt), big.mark = ","),
         " | Remaining: ", format(nrow(occ_dt), big.mark = ","))
+
+# Remove copies of a specimen published in a second dataset (as in
+# 00_cleanGBIF.R filter 12): same species, coordinates and catalogue number,
+# different dataset. The dataset holding most records of that number is kept, so
+# repeats within one dataset stay. Records with no catalogue number are kept.
+# Duplicate herbarium sheets are not caught here, because each herbarium gives its
+# sheet its own catalogue number; the next filter handles them.
+n_before <- nrow(occ_dt)
+specimen_key <- c("scientificName", "grid_id", "catalogue_key")
+per_dataset  <- occ_dt[!is.na(catalogue_key), .(n_records = .N), by = c(specimen_key, "dataset_id")]
+setorder(per_dataset, -n_records, dataset_id)
+second_copy  <- per_dataset[duplicated(per_dataset, by = specimen_key)]
+occ_dt <- occ_dt[!second_copy, on = c(specimen_key, "dataset_id")]
+occ_dt[, c("catalogue_key", "dataset_id") := NULL]
+rm(per_dataset, second_copy)
+message("Copies of a catalogue number in a second dataset removed: ",
+        format(n_before - nrow(occ_dt), big.mark = ","),
+        " | Remaining: ", format(nrow(occ_dt), big.mark = ","))
+
+# Count duplicate herbarium sheets as one collection (plants only; no animal
+# equivalent). Botanists press several sheets of one plant under one collecting
+# number and send them to different herbaria, so they are not separate
+# observations. One record is kept per species x cell x collection event (see
+# collection_key above).
+n_before <- nrow(occ_dt)
+extra_sheet <- !is.na(occ_dt$collection_key) &
+  duplicated(occ_dt, by = c("scientificName", "grid_id", "collection_key"))
+occ_dt <- occ_dt[!extra_sheet]
+occ_dt[, collection_key := NULL]
+rm(extra_sheet)
+message("Duplicate herbarium sheets removed: ",
+        format(n_before - nrow(occ_dt), big.mark = ","),
+        " | Remaining: ", format(nrow(occ_dt), big.mark = ","))
+
+# --- Urban point filter ---
+# Remove records whose own coordinates fall inside, or within
+# urban_buffer_m of, a Natural Earth urban polygon (cultivated plants,
+# botanical gardens, specimens georeferenced to a town). Applied to points
+# rather than whole grid cells so that forest next to a city is kept, e.g.
+# Reserva Ducke, whose cell is 16% covered by Manaus. Runs here because
+# coordinates are dropped at the per-cell aggregation below, and after WFO
+# matching so the cached name matches stay valid.
+urban_buffer_m <- 1000
+urban_cache_path <- "output/urban_areas_amazon_3857.rds"
+
+if (file.exists(urban_cache_path)) {
+  message("Loading cached urban area polygons...")
+  urban_areas <- readRDS(urban_cache_path)
+} else {
+  message("Downloading Natural Earth urban areas layer...")
+  urban_areas <- st_make_valid(ne_download(
+    scale = 10, type = "urban_areas",
+    category = "cultural", returnclass = "sf"
+  ))
+  # Pad the crop so towns just outside the boundary still count
+  study_bbox <- st_bbox(st_buffer(st_as_sfc(st_bbox(amazon_3857)), grid_size_m))
+  study_bbox <- st_bbox(st_transform(st_as_sfc(study_bbox), 4326))
+  urban_areas <- st_transform(st_crop(urban_areas, study_bbox), 3857)
+  saveRDS(urban_areas, urban_cache_path)
+  message("Urban polygons cached to ", urban_cache_path)
+}
+
+# Test each distinct coordinate once; in 4326 the distance is true metres
+# (Web Mercator metres are stretched away from the equator).
+urban_ll <- st_make_valid(st_transform(st_geometry(urban_areas), 4326))
+pts <- unique(occ_dt[, .(decimalLatitude, decimalLongitude)])
+pts_sf <- st_as_sf(pts, coords = c("decimalLongitude", "decimalLatitude"), crs = 4326)
+pts[, near_urban := lengths(st_is_within_distance(pts_sf, urban_ll,
+                                                  dist = urban_buffer_m)) > 0]
+
+n_before <- nrow(occ_dt)
+cells_before <- uniqueN(occ_dt$grid_id)
+occ_dt[pts, on = .(decimalLatitude, decimalLongitude), near_urban := i.near_urban]
+occ_dt <- occ_dt[near_urban == FALSE]
+occ_dt[, near_urban := NULL]
+message("Urban point filter (inside or within ", urban_buffer_m, " m): ",
+        format(n_before - nrow(occ_dt), big.mark = ","), " records removed | ",
+        "Remaining: ", format(nrow(occ_dt), big.mark = ","), " | ",
+        cells_before - uniqueN(occ_dt$grid_id), " grid cells left with no records")
+rm(pts, pts_sf, urban_ll, urban_areas)
 
 #(a) Compute Species Occurrences per Grid
 species_dt <- occ_dt[, .(count = .N), by = .(grid_id, scientificName)]

@@ -11,7 +11,6 @@ library(sf)
 library(ggplot2)
 library(dplyr)
 library(svglite)
-library(rnaturalearth)
 
 ###set directory for loading data from upstream stage
 dataDir<-paste0(dirname(getwd()),"/0-CuratingPlantData/output")
@@ -95,14 +94,14 @@ message("Non-native filter: removed ",
 
 # ============================================================
 # CELL-LEVEL FILTERING
-# Three complementary filters are applied, then unioned:
+# Two complementary filters are applied, then unioned:
 #   1. Edge-buffer filter — endemism outlier candidates that
 #      fall within direction-specific buffers around the Amazon
 #      boundary (ecological transition zones).
-#   2. City/urban filter — cells overlapping Natural Earth
-#      urban extent polygons (cultivated / botanical garden risk).
-#   3. Extreme outlier filter — cells with raw_endemism > 1000,
+#   2. Extreme outlier filter — cells with raw_endemism > 1000,
 #      regardless of location (herbarium georeferencing artifacts).
+# Urban records are removed point by point in Stage 0
+# (curatingRawPlantData.R), not by dropping whole cells here.
 # ============================================================
 
 # --- Load Amazon boundary for edge-buffer calculations ---
@@ -203,39 +202,7 @@ edge_buffer_ids <- candidate_cells$grid_id[candidate_cells$within_buffer]
 message("Edge-buffer filter: ", length(edge_buffer_ids), " of ",
         length(endemism_candidate_ids), " candidates within buffer")
 
-# ---- 2. City/urban filter ----
-# Remove cells overlapping Natural Earth urban extent polygons.
-urban_cache_path <- "output/urban_areas_amazon_3857.rds"
-
-if (file.exists(urban_cache_path)) {
-  message("Loading cached urban area polygons...")
-  urban_crop <- readRDS(urban_cache_path)
-} else {
-  study_bbox <- st_bbox(st_transform(grid_unique, 4326))
-
-  message("Downloading Natural Earth urban areas layer...")
-  urban_sf <- ne_download(
-    scale = 10, type = "urban_areas",
-    category = "cultural", returnclass = "sf"
-  )
-  urban_sf <- st_make_valid(urban_sf)
-  urban_crop <- st_crop(urban_sf, study_bbox)
-  rm(urban_sf); gc()
-
-  urban_crop <- st_transform(urban_crop, 3857)
-  saveRDS(urban_crop, urban_cache_path)
-  message("Urban polygons cached to ", urban_cache_path)
-}
-message("Urban polygons in study area: ", nrow(urban_crop))
-
-grid_unique_3857 <- grid_unique |> st_transform(3857)
-hits <- st_intersects(grid_unique_3857, urban_crop, sparse = TRUE)
-grid_ids_cities <- unique(grid_unique_3857$grid_id[lengths(hits) > 0])
-rm(urban_crop); gc()
-
-message("Cells flagged — urban area polygons: ", length(grid_ids_cities))
-
-# ---- 3. Extreme outlier filter ----
+# ---- 2. Extreme outlier filter ----
 # Cells with raw_endemism > 1000 are removed regardless of location.
 # These are herbarium georeferencing artifacts (e.g., specimens pinned
 # to an institution's coordinates rather than collection sites).
@@ -248,10 +215,9 @@ message("Cells flagged — extreme outliers (raw_endemism > ",
         extreme_endemism_threshold, "): ", length(extreme_outlier_ids))
 
 # ---- Combine all filters ----
-bad_grid_ids <- unique(c(edge_buffer_ids, grid_ids_cities, extreme_outlier_ids))
+bad_grid_ids <- unique(c(edge_buffer_ids, extreme_outlier_ids))
 message("Total unique cells to remove: ", length(bad_grid_ids),
         " (edge-buffer: ", length(edge_buffer_ids),
-        ", cities: ", length(grid_ids_cities),
         ", extreme: ", length(extreme_outlier_ids), ")")
 
 # Save removal log for reproducibility
@@ -261,9 +227,6 @@ removal_log <- dplyr::bind_rows(
     dplyr::filter(within_buffer) |>
     dplyr::transmute(grid_id, reason = paste0("edge_buffer_", edge),
                      edge, dist_cells = round(dist_to_boundary_cells, 1)),
-  tibble::tibble(grid_id = setdiff(grid_ids_cities, edge_buffer_ids),
-                 reason = "city_urban", edge = NA_character_,
-                 dist_cells = NA_real_),
   tibble::tibble(grid_id = extreme_outlier_ids,
                  reason = "extreme_outlier", edge = NA_character_,
                  dist_cells = NA_real_)
@@ -300,7 +263,19 @@ source("scripts/fillingRanges.R")
 
 species_counts_filt<-readRDS("output/species_counts4_filtered.rds")
 
-grid_covariates <- build_grid_cell_covariates(species_counts_filt)
+# Rebuild the elevation cache if it lacks any current cell: cells without an
+# elevation can never be filled into.
+elevation_cache_file <- "output/grid_elevation_cache.RData"
+elevation_cache_ok <- file.exists(elevation_cache_file) && {
+  cache_env <- new.env()
+  load(elevation_cache_file, envir = cache_env)
+  all(species_counts_filt$grid_id %in% cache_env$elevation_lookup$grid_id)
+}
+if (!elevation_cache_ok) message("Elevation cache missing or incomplete — rebuilding.")
+
+grid_covariates <- build_grid_cell_covariates(species_counts_filt,
+                                              elevation_cache_file = elevation_cache_file,
+                                              force_elevation = !elevation_cache_ok)
 filled_ranges_all <- fill_all_species_ranges(species_counts_filt,
                                              grid_covariates$grid_unique_cells)
 

@@ -42,6 +42,13 @@ library(stringdist)
 #'                    names). Defaults to \code{NULL} (not written).
 #' @param bucket_size Number of names sent per GBIF API request. Default 50.
 #' @param sleep       Seconds to pause between API batches. Default 1.
+#' @param expected_order Optional order (e.g. \code{"Lepidoptera"}). GBIF replacements
+#'                    that belong to another order are not applied but sent to review.
+#'                    \code{NULL} (default) applies no such check.
+#' @param expected_class Optional class, checked in the same way.
+#' @param max_spelling_distance Optional: spelling fixes that change more letters of the
+#'                    name than this are not applied but sent to review.
+#' @param keep_names  Optional names that are never replaced.
 #' @param verbose     Print progress messages? Default \code{TRUE}.
 #'
 #' @return The corrected data.frame (invisibly when \code{output_file} is set).
@@ -54,6 +61,10 @@ clean_taxon_names <- function(
     bucket_size  = "auto",
     sleep        = "auto",
     max_retries  = 3,
+    expected_order = NULL,
+    expected_class = NULL,
+    max_spelling_distance = NULL,
+    keep_names   = NULL,
     verbose      = TRUE
 ) {
 
@@ -181,6 +192,12 @@ clean_taxon_names <- function(
   #                            for spurious cross-taxon swaps before applying.
   #   (d) HIGHERRANK / NONE → cannot resolve to species level; flag for review.
 
+  # GBIF leaves a column out when it is empty for every name in the query
+  for (column in setdiff(c("species", "rank", "status", "confidence", "order", "class",
+                      "canonicalName"), names(gbif_match))) {
+    gbif_match[[column]] <- if (column == "confidence") NA_real_ else NA_character_
+  }
+
   match_summary <- gbif_match |>
     dplyr::transmute(
       verbatim_name,
@@ -190,6 +207,29 @@ clean_taxon_names <- function(
       gbif_species = species,   # accepted species name from GBIF
       status
     )
+
+  # Replacements that are not applied: names in keep_names, and matches in another
+  # order (e.g. the skipper Calpodes salius -> the beetle Colpodes salsus)
+  blocked <- match_summary$verbatim_name %in% keep_names
+  if (!is.null(expected_order) && "order" %in% names(gbif_match)) {
+    blocked <- blocked | (!is.na(gbif_match$order) & gbif_match$order != expected_order)
+  }
+  if (!is.null(expected_class)) {
+    blocked <- blocked | (!is.na(gbif_match$class) & gbif_match$class != expected_class)
+  }
+  if (!is.null(max_spelling_distance)) {
+    letters_changed <- stringdist::stringdist(gbif_match$verbatim_name, gbif_match$canonicalName,
+                                              method = "osa")
+    blocked <- blocked | (gbif_match$matchType == "VARIANT" & !is.na(letters_changed) &
+                            letters_changed > max_spelling_distance)
+  }
+  blocked_names <- match_summary[blocked & !is.na(match_summary$gbif_species) &
+                                   match_summary$gbif_species != match_summary$verbatim_name, ]
+  if (verbose && nrow(blocked_names) > 0) {
+    message("  Replacements not applied (other order or class, too different, or keep_names): ",
+            paste0(blocked_names$verbatim_name, " -> ", blocked_names$gbif_species, collapse = "; "))
+  }
+  match_summary <- match_summary[!blocked, ]
 
   # (a) Exact + accepted: no action needed
   exact_accepted <- match_summary |>
@@ -285,6 +325,15 @@ clean_taxon_names <- function(
 
   if (!is.null(review_file)) {
     review <- dplyr::bind_rows(
+      blocked_names |>
+        dplyr::transmute(
+          verbatim_name,
+          gbif_suggestion = gbif_species,
+          reason = "not_applied_other_group_too_different_or_keep_names",
+          confidence,
+          genus_changed = NA,
+          epithet_dist  = NA_real_
+        ),
       variant_spurious |>
         dplyr::transmute(
           verbatim_name,

@@ -40,7 +40,7 @@ modelAnimal<-function(
              ".amani_filled_species",
              # Set conditionally (or via <<-) and later tested with exists():
              # a leftover would be silently mistaken for the current run's.
-             ".amani_filter_summary", "gammaRichnessFromSamplingModel",
+             ".amani_filter_summary", ".amani_standin_cells", "gammaRichnessFromSamplingModel",
              "gammaRichnessFromSamplingModel_best", "simulated_occurrence_dt",
              "endemism_r2", "scaled_endemism_median", "scaled_endemism_ci")
   for (v in stale) if (exists(v, envir = .GlobalEnv)) rm(list = v, envir = .GlobalEnv)
@@ -156,6 +156,22 @@ modelAnimal<-function(
       compute_cell_stats(animal_grid, method = m, verbose = TRUE)
     })
     names(.cs_results) <- .methods_to_run
+
+    # Curated sites without abundance data borrow completeness from similar
+    # sites (see apply_completeness_standin()). The sites are remembered so the
+    # sampling extension model can leave them out of its completeness predictors.
+    if (isTRUE(get0(".amani_completenessStandIn", envir = .GlobalEnv, ifnotfound = FALSE))) {
+      .standins <- lapply(.cs_results, function(r) apply_completeness_standin(animal_grid, r$cell_stats))
+      for (m in .methods_to_run) .cs_results[[m]]$cell_stats <- .standins[[m]]$cell_stats
+      .standin_table <- .standins[[1]]$standins
+      if (!is.null(.standin_table)) {
+        .amani_standin_cells <<- .standin_table$grid_id
+        utils::write.csv(.standin_table, row.names = FALSE,
+                         file = file.path(.amani_output_dir, paste0("completeness_standins_",
+                                          format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")))
+      }
+      rm(.standins, .standin_table)
+    }
 
     # Primary cell_stats (used for richness fences, reporting, etc.)
     spp_abund  <- .cs_results[[1]]$spp_abund
@@ -364,14 +380,14 @@ modelAnimal<-function(
         } else grid_sf_clipped <- sf::st_intersection(grid_sf, amazon_shp)
 
         # Single-cell animal endemism per grid cell (identical to the calculator).
+        # Counts cells, not records: repeat specimens are kept since 2026-12-26.
         animal_grid <<- rename_grid_id(animal_grid)
         animal_endemism <- animal_grid %>%
           dplyr::group_by(Morphotype) %>%
-          dplyr::mutate(total_occurrences = dplyr::n()) %>%
+          dplyr::filter(dplyr::n_distinct(grid_id) == 1) %>%
           dplyr::ungroup() %>%
-          dplyr::filter(total_occurrences == 1) %>%
           dplyr::group_by(grid_id) %>%
-          dplyr::summarize(animal_endemism_count = dplyr::n(), .groups = "drop")
+          dplyr::summarize(animal_endemism_count = dplyr::n_distinct(Morphotype), .groups = "drop")
         animal_endemism <- rename_grid_id(animal_endemism)
 
         animal_endemism_grid <- sf::st_join(

@@ -839,18 +839,24 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
     plant_distribution_binned$log_x_new <-
       ref_ml + delta_ml +
       (log(plant_distribution_binned$num_grid_cells) - ref_ml) * ratio_sd
-    # plant_distribution_binned$num_grid_cells <-
-    #   pmax(1L, as.integer(round(exp(plant_distribution_binned$log_x_new))))
-    # plant_distribution_binned$log_x_new <- NULL
-    # 
-    # # Re-aggregate: multiple original bins may map to the same integer after transform
-    # plant_distribution_binned <- plant_distribution_binned |>
-    #   dplyr::summarise(n = sum(n), .by = num_grid_cells) |>
-    #   dplyr::arrange(num_grid_cells)
-    
-    plant_distribution_binned$num_grid_cells <-
-      pmax(1, round(exp(plant_distribution_binned$log_x_new)))  # drop as.integer()
-    plant_distribution_binned$log_x_new <- NULL
+    # Shifted sizes are fractional but the simulation needs whole cells. Split
+    # each bin between the two neighbouring whole sizes in proportion (1.53 cells
+    # -> 47% one-cell, 53% two-cell species), which keeps the bin's mean size.
+    # Rounding sent the whole bin one way, so a tiny change in the fit could move
+    # every one-cell plant species (~26%) between one and two cells and change
+    # projected extinctions many-fold (beetles 18x, 2026-12-26).
+    x_new  <- pmax(1, exp(plant_distribution_binned$log_x_new))
+    x_low  <- floor(x_new)
+    w_high <- x_new - x_low
+    n_bin  <- plant_distribution_binned$n
+    plant_distribution_binned <- rbind(
+      data.frame(num_grid_cells = x_low,     n = n_bin * (1 - w_high)),
+      data.frame(num_grid_cells = x_low + 1, n = n_bin * w_high)
+    )
+    plant_distribution_binned <-
+      plant_distribution_binned[which(plant_distribution_binned$n > 0), ]
+    # sanity check: splitting conserves the species total
+    stopifnot(abs(sum(plant_distribution_binned$n) - sum(n_bin)) < 1e-6 * sum(n_bin))
     
     plant_distribution_binned <- plant_distribution_binned |>
       dplyr::summarise(n = sum(n), .by = num_grid_cells) |>
@@ -916,6 +922,16 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
     cell_statistics <- compute_cell_stats(occ_data, method = .ssr_comp_method)
 
     comp <- cell_statistics[[2]]$completeness
+    # Sites without abundance data: their own Chao1 is meaningless and their
+    # stand-ins are averages, which would shrink comp_sd. Use the other sites.
+    has_counts <- !cell_statistics[[2]]$grid_id %in%
+      get0(".amani_standin_cells", envir = .GlobalEnv, ifnotfound = integer(0))
+    if (sum(has_counts) >= 3) {
+      comp <- comp[has_counts]
+    } else if (any(!has_counts)) {
+      warning("Fewer than 3 cells with abundance data: completeness predictors use all cells.",
+              call. = FALSE)
+    }
 
     comp_spread            <- max(comp) - min(comp)
     # comp_median is the per-cell completeness predictor of models trained from

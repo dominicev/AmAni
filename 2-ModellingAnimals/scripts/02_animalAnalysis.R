@@ -2065,6 +2065,9 @@ correlation_report <- paste0(
   },
   "--- Richness correlation (animal richness ~ plant richness) ---\n",
   "  Cells:       ", n_richness_cells, "\n",
+  if (is.null(richness_summ$fstatistic)) {
+    "  ** Insufficient data for a richness model (too few cells, or constant plant richness) **\n\n"
+  } else paste0(
   "  R²:          ", round(richness_summ$r.squared, 4), "\n",
   "  Adj. R²:     ", round(richness_summ$adj.r.squared, 4), "\n",
   "  F-statistic: ", round(richness_summ$fstatistic[1], 2),
@@ -2074,7 +2077,7 @@ correlation_report <- paste0(
                                      richness_summ$fstatistic[3],
                                      lower.tail = FALSE), digits = 4), "\n",
   "  Slope:       ", round(coef(richness_model)[2], 4),
-  " (SE = ", round(richness_summ$coefficients[2, 2], 4), ")\n\n",
+  " (SE = ", round(richness_summ$coefficients[2, 2], 4), ")\n\n"),
   "=======================================================\n"
 )
 
