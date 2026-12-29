@@ -108,7 +108,7 @@ set_stage_wd <- function(stage_dir) {
 }
 
 restore_wd <- function() {
-  for (v in c(".amani_countOnly", ".amani_wd", ".amani_output_dir", ".amani_animal_model_dir", ".amani_data_file",".amani_estimateBounds", ".amani_gammaErrorType", ".amani_redo", ".amani_min_occurrences", ".amani_min_completeness", ".amani_min_richness", ".amani_max_richness", ".amani_disable_outlier_filter", ".amani_filter_plant_completeness", ".amani_filter_summary", ".amani_completenessStandIn", ".amani_standin_cells", ".amani_fit_params", ".amani_alphaRichnessMethod", ".amani_animalFilterType", ".amani_delta_meanlog", ".amani_ratio_sdlog", ".amani_plant_mdd_meanlog", ".amani_fill_plants", ".amani_plant_side")) {
+  for (v in c(".amani_countOnly", ".amani_wd", ".amani_output_dir", ".amani_animal_model_dir", ".amani_data_file",".amani_estimateBounds", ".amani_gammaErrorType", ".amani_redo", ".amani_min_occurrences", ".amani_min_completeness", ".amani_min_richness", ".amani_max_richness", ".amani_disable_outlier_filter", ".amani_filter_plant_completeness", ".amani_filter_summary", ".amani_completenessStandIn", ".amani_standin_cells", ".amani_fit_params", ".amani_alphaRichnessMethod", ".amani_animalFilterType", ".amani_delta_meanlog", ".amani_ratio_sdlog", ".amani_plant_mdd_meanlog", ".amani_amazon_n_cells", ".amani_fill_plants", ".amani_plant_side")) {
     if (exists(v, envir = .GlobalEnv)) rm(list = v, envir = .GlobalEnv)
   }
   setwd(project_root)

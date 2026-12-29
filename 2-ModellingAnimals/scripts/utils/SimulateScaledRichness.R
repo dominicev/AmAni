@@ -761,6 +761,39 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
   # coerce plant_distribution to data.table without copying if possible
   pd <- data.table::as.data.table(plant_distribution)             # expects column num_grid_cells
   
+  # ── Shape shift (meanlog + sdlog differences) ───────────────────────────
+  # If the user selected "meanlog" or "sdlog" in fit_params, the Amazon-wide
+  # plant range sizes are replaced by the expected counts of a log-normal: the
+  # one fitted to the plants, with its parameters moved by the animal - plant
+  # differences (shift_lognormal_extent() in fitLognormalExtent.R). The species
+  # total is unchanged; only the proportion of narrow and widespread species
+  # changes. Without a shift the empirical plant ranges are used as they are.
+  # The old version, which moved each plant range size, is commented out below.
+  delta_ml  <- if (exists(".amani_delta_meanlog",     envir = .GlobalEnv)) .amani_delta_meanlog     else 0
+  ratio_sd  <- if (exists(".amani_ratio_sdlog",       envir = .GlobalEnv)) .amani_ratio_sdlog       else 1
+
+  if (delta_ml != 0 || ratio_sd != 1) {
+    if (!exists("shift_lognormal_extent", mode = "function")) {
+      source(file.path(project_root, "2-ModellingAnimals/scripts/utils/fitLognormalExtent.R"))
+    }
+    n_species_plants <- sum(pd$n)
+    shifted <- shift_lognormal_extent(
+      x = pd$num_grid_cells, y = pd$n,
+      delta_meanlog = delta_ml, ratio_sdlog = ratio_sd,
+      n_cells = get0(".amani_amazon_n_cells", envir = .GlobalEnv,
+                     ifnotfound = max(pd$num_grid_cells))
+    )
+    message("  Shape shift: delta_meanlog = ", round(delta_ml, 4),
+            ", ratio_sdlog = ", round(ratio_sd, 4),
+            ". Amazon-wide plant fit: meanlog = ", round(shifted$fit$meanlog, 4),
+            ", sdlog = ", round(shifted$fit$sdlog, 4),
+            " -> ", round(shifted$meanlog, 4), ", ", round(shifted$sdlog, 4),
+            ". One-cell species: ", round(100 * sum(pd$n[pd$num_grid_cells == 1]) / n_species_plants, 1),
+            "% -> ", round(100 * shifted$table$n[1] / n_species_plants, 1), "%")
+    message("    Amazon-wide plant log-normal fit: ", shifted$fit$status)
+    pd <- data.table::as.data.table(shifted$table)
+  }
+
   # ── Log-spaced binning ──────────────────────────────────────────────────
   # Replace the old hard-edged tiered binning (bin_num_grids) with
   # geometrically spaced bin edges. This avoids the abrupt bin-width
@@ -817,54 +850,58 @@ simulateScaledSpeciesRichness <- function(fit_pred, extent_scaling_factor, sampl
   # sanity check: total species count is conserved
   stopifnot(abs(sum(plant_distribution_binned$n) - sum(pd$n)) < 0.5)
   
-  # ── Apply shape transformation (meanlog shift + sdlog rescaling) ────────
-  # If the user selected "meanlog" or "sdlog" in fit_params, the empirical
-  # plant distribution's range sizes are warped in log-space before amplitude
-  # scaling. This changes the proportion of endemic vs widespread species
-  # while preserving the empirical texture of the distribution.
-  delta_ml  <- if (exists(".amani_delta_meanlog",     envir = .GlobalEnv)) .amani_delta_meanlog     else 0
-  ratio_sd  <- if (exists(".amani_ratio_sdlog",       envir = .GlobalEnv)) .amani_ratio_sdlog       else 1
-  # Pivot on the log-centre of the distribution being warped (Amazon-wide plant
-  # range sizes), not the overlap-area meanlog (.amani_plant_mdd_meanlog). The
-  # overlap centre sits near ~2 cells while Amazon-wide ranges centre far
-  # higher, so pivoting there made ratio_sdlog > 1 inflate nearly every range.
-  # With this pivot the mean of log(range size) shifts by exactly delta_ml.
-  ref_ml    <- sum(pd$n * log(pd$num_grid_cells)) / sum(pd$n)
-  
-  if (delta_ml != 0 || ratio_sd != 1) {
-    message("  Applying shape transformation: delta_meanlog = ", round(delta_ml, 4),
-            ", ratio_sdlog = ", round(ratio_sd, 4),
-            ", pivot (Amazon-wide mean log range size) = ", round(ref_ml, 4))
-    plant_distribution_binned <- as.data.frame(plant_distribution_binned)
-    plant_distribution_binned$log_x_new <-
-      ref_ml + delta_ml +
-      (log(plant_distribution_binned$num_grid_cells) - ref_ml) * ratio_sd
-    # Shifted sizes are fractional but the simulation needs whole cells. Split
-    # each bin between the two neighbouring whole sizes in proportion (1.53 cells
-    # -> 47% one-cell, 53% two-cell species), which keeps the bin's mean size.
-    # Rounding sent the whole bin one way, so a tiny change in the fit could move
-    # every one-cell plant species (~26%) between one and two cells and change
-    # projected extinctions many-fold (beetles 18x, 2026-12-26).
-    x_new  <- pmax(1, exp(plant_distribution_binned$log_x_new))
-    x_low  <- floor(x_new)
-    w_high <- x_new - x_low
-    n_bin  <- plant_distribution_binned$n
-    plant_distribution_binned <- rbind(
-      data.frame(num_grid_cells = x_low,     n = n_bin * (1 - w_high)),
-      data.frame(num_grid_cells = x_low + 1, n = n_bin * w_high)
-    )
-    plant_distribution_binned <-
-      plant_distribution_binned[which(plant_distribution_binned$n > 0), ]
-    # sanity check: splitting conserves the species total
-    stopifnot(abs(sum(plant_distribution_binned$n) - sum(n_bin)) < 1e-6 * sum(n_bin))
-    
-    plant_distribution_binned <- plant_distribution_binned |>
-      dplyr::summarise(n = sum(n), .by = num_grid_cells) |>
-      dplyr::filter(!is.na(num_grid_cells)) |>          # drop overflow rows
-      dplyr::arrange(num_grid_cells)
-    
-    }
-  
+  # OLD WARP (until 2026-12-29), kept for reference. It ran after the binning above
+  # and moved the range size of each plant bin, so any shift above ~1 cell removed
+  # every one-cell species. To use it again, comment out the "Shape shift" block
+  # above, or the shift is applied twice (all steps: end of fitLognormalExtent.R).
+  # # ── Apply shape transformation (meanlog shift + sdlog rescaling) ────────
+  # # If the user selected "meanlog" or "sdlog" in fit_params, the empirical
+  # # plant distribution's range sizes are warped in log-space before amplitude
+  # # scaling. This changes the proportion of endemic vs widespread species
+  # # while preserving the empirical texture of the distribution.
+  # delta_ml  <- if (exists(".amani_delta_meanlog",     envir = .GlobalEnv)) .amani_delta_meanlog     else 0
+  # ratio_sd  <- if (exists(".amani_ratio_sdlog",       envir = .GlobalEnv)) .amani_ratio_sdlog       else 1
+  # # Pivot on the log-centre of the distribution being warped (Amazon-wide plant
+  # # range sizes), not the overlap-area meanlog (.amani_plant_mdd_meanlog). The
+  # # overlap centre sits near ~2 cells while Amazon-wide ranges centre far
+  # # higher, so pivoting there made ratio_sdlog > 1 inflate nearly every range.
+  # # With this pivot the mean of log(range size) shifts by exactly delta_ml.
+  # ref_ml    <- sum(pd$n * log(pd$num_grid_cells)) / sum(pd$n)
+  #
+  # if (delta_ml != 0 || ratio_sd != 1) {
+  #   message("  Applying shape transformation: delta_meanlog = ", round(delta_ml, 4),
+  #           ", ratio_sdlog = ", round(ratio_sd, 4),
+  #           ", pivot (Amazon-wide mean log range size) = ", round(ref_ml, 4))
+  #   plant_distribution_binned <- as.data.frame(plant_distribution_binned)
+  #   plant_distribution_binned$log_x_new <-
+  #     ref_ml + delta_ml +
+  #     (log(plant_distribution_binned$num_grid_cells) - ref_ml) * ratio_sd
+  #   # Shifted sizes are fractional but the simulation needs whole cells. Split
+  #   # each bin between the two neighbouring whole sizes in proportion (1.53 cells
+  #   # -> 47% one-cell, 53% two-cell species), which keeps the bin's mean size.
+  #   # Rounding sent the whole bin one way, so a tiny change in the fit could move
+  #   # every one-cell plant species (~26%) between one and two cells and change
+  #   # projected extinctions many-fold (beetles 18x, 2026-12-26).
+  #   x_new  <- pmax(1, exp(plant_distribution_binned$log_x_new))
+  #   x_low  <- floor(x_new)
+  #   w_high <- x_new - x_low
+  #   n_bin  <- plant_distribution_binned$n
+  #   plant_distribution_binned <- rbind(
+  #     data.frame(num_grid_cells = x_low,     n = n_bin * (1 - w_high)),
+  #     data.frame(num_grid_cells = x_low + 1, n = n_bin * w_high)
+  #   )
+  #   plant_distribution_binned <-
+  #     plant_distribution_binned[which(plant_distribution_binned$n > 0), ]
+  #   # sanity check: splitting conserves the species total
+  #   stopifnot(abs(sum(plant_distribution_binned$n) - sum(n_bin)) < 1e-6 * sum(n_bin))
+  #
+  #   plant_distribution_binned <- plant_distribution_binned |>
+  #     dplyr::summarise(n = sum(n), .by = num_grid_cells) |>
+  #     dplyr::filter(!is.na(num_grid_cells)) |>          # drop overflow rows
+  #     dplyr::arrange(num_grid_cells)
+  #
+  #   }
+
   # Keep the fractional expectation (n_expected) and integerise with a
   # total-preserving rounding. A per-bin ceiling() gave every non-empty bin at
   # least one species, adding ~50-100 widespread species regardless of the

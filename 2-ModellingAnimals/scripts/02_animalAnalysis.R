@@ -23,7 +23,7 @@ library(dplyr)
 #library(scales)
 #library(glue)
 #library(purrr)
-library(minpack.lm)
+# library(minpack.lm)  # only needed by the old least-squares fits (commented out)
 
 
 ###Output results folder####
@@ -714,13 +714,15 @@ weights_norm <- y_vals / sum(y_vals)
 start_meanlog <- sum(weights_norm * log(x_vals + 1))
 start_sdlog   <- sqrt(sum(weights_norm * (log(x_vals + 1) - start_meanlog)^2))
 
-# Use nls to fit a log-normal curve: f(x) = a * dlnorm(x, meanlog, sdlog)
-# nlsLM (Levenberg-Marquardt) is more robust than base nls for this kind of fit
+# Fit a log-normal curve by maximum likelihood on whole cells, truncated to
+# between one cell and the number of cells sampled (extent_n_cells).
 # Staged, bounded fit (see scripts/utils/fitLognormalExtent.R): tries the
 # 3-parameter fit, then fixes sdlog, then fixes both shape parameters, and
 # reports which stage was used.
 source(file.path(project_root, "2-ModellingAnimals/scripts/utils/fitLognormalExtent.R"))
-plant_extent_fit <- fit_plant_extent_staged(x_vals, y_vals)
+extent_n_cells <- dplyr::n_distinct(animal_grid$grid_id)
+plant_extent_fit <- fit_plant_extent_staged(x_vals, y_vals, n_cells = extent_n_cells)
+# plant_extent_fit <- fit_plant_extent_staged(x_vals, y_vals)  # OLD least-squares call
 message("  Plant log-normal fit: ", plant_extent_fit$status)
 
 # SUPERSEDED by fit_plant_extent_staged() above. Never runs; safe to delete
@@ -774,7 +776,8 @@ animal_extent_fit <- fit_animal_extent_staged(
   x = animal_df_for_fit$num_grid_cells,
   y = animal_df_for_fit$n,
   plant = plant_extent_fit,
-  fit_params = fit_params
+  fit_params = fit_params,
+  n_cells = extent_n_cells  # remove for the old least-squares fit
 )
 delta_meanlog <- animal_extent_fit$delta_meanlog
 ratio_sdlog   <- animal_extent_fit$ratio_sdlog
@@ -832,6 +835,9 @@ if (!"sdlog"   %in% fit_params) ratio_sdlog   <- 1
 .amani_delta_meanlog    <<- delta_meanlog
 .amani_ratio_sdlog      <<- ratio_sdlog
 .amani_plant_mdd_meanlog <<- plant_mdd_meanlog
+# Cells in the Amazon plant grid (before gap filling, so count-only and full runs
+# agree): the largest range the shifted distribution can contain.
+.amani_amazon_n_cells   <<- dplyr::n_distinct(grid_sf$grid_id)
 
 message("  Shape-shift parameters (fit_params = [",
         paste(fit_params, collapse = ", "), "]):")
@@ -850,15 +856,23 @@ message("    ratio_sdlog   = ", round(ratio_sdlog, 4),
 # Generate the shape-shifted plant curve for plotting
 # (applies the same transform that simulateScaledSpeciesRichness will use)
 if (delta_meanlog != 0 || ratio_sdlog != 1) {
-  fit_pred_shifted <- fit_pred |>
-    dplyr::mutate(
-      log_x_new = plant_mdd_meanlog + delta_meanlog +
-                  (log(num_grid_cells) - plant_mdd_meanlog) * ratio_sdlog,
-      num_grid_cells_shifted = pmax(1, round(exp(log_x_new)))
-    ) |>
-    dplyr::summarise(n = sum(n), .by = num_grid_cells_shifted) |>
-    dplyr::rename(num_grid_cells = num_grid_cells_shifted) |>
-    dplyr::arrange(num_grid_cells)
+  shifted_fit         <- plant_extent_fit
+  shifted_fit$meanlog <- plant_mdd_meanlog + delta_meanlog
+  shifted_fit$sdlog   <- plant_mdd_sdlog * ratio_sdlog
+  fit_pred_shifted <- data.frame(
+    num_grid_cells = x_pred,
+    n = predict_lognormal_extent(shifted_fit, x_pred)
+  )
+  # OLD (until 2026-12-29): each point of the plant curve was moved in log-space
+  # fit_pred_shifted <- fit_pred |>
+  #   dplyr::mutate(
+  #     log_x_new = plant_mdd_meanlog + delta_meanlog +
+  #                 (log(num_grid_cells) - plant_mdd_meanlog) * ratio_sdlog,
+  #     num_grid_cells_shifted = pmax(1, round(exp(log_x_new)))
+  #   ) |>
+  #   dplyr::summarise(n = sum(n), .by = num_grid_cells_shifted) |>
+  #   dplyr::rename(num_grid_cells = num_grid_cells_shifted) |>
+  #   dplyr::arrange(num_grid_cells)
   fit_pred_for_scale <- fit_pred_shifted
 } else {
   fit_pred_for_scale <- fit_pred
@@ -1281,26 +1295,45 @@ y_vals <- plant_df$n
 # Define x range for prediction
 x_pred <- seq(min(x_vals), max(x_vals), by = 0.1)
 
-# Define a function to fit model and return predictions
+# Whole-cell range sizes, up to the number of cells sampled: the fits of the
+# lower and upper bound curves below use these, because they need the expected
+# counts of every range size that could be observed.
+x_whole <- seq_len(plant_extent_fit$n_cells)
+
+# Fit one resample the same way as the plant curve itself (maximum likelihood,
+# staged; started from that curve's parameters to save time) and return the
+# curve at x_pred and at x_whole, one after the other
 fit_lognorm <- function(df) {
-  x_vals <- df$num_grid_cells
-  y_vals <- df$n
-  
-  weights_norm <- y_vals / sum(y_vals)
-  start_meanlog <- sum(weights_norm * log(x_vals + 1))
-  start_sdlog   <- sqrt(sum(weights_norm * (log(x_vals + 1) - start_meanlog)^2))
-  
   tryCatch({
-    fit <- nlsLM(
-      y_vals ~ a * dlnorm(x_vals, meanlog, sdlog),
-      start = list(a = max(y_vals), meanlog = start_meanlog, sdlog = start_sdlog)
-    )
-    preds <- predict(fit, newdata = data.frame(x_vals = x_pred))
-    return(preds)
+    fit <- fit_plant_extent_staged(df$num_grid_cells, df$n, n_cells = plant_extent_fit$n_cells,
+                                   starts = list(plant_extent_fit[c("meanlog", "sdlog")]),
+                                   default_starts = FALSE)
+    predict_lognormal_extent(fit, c(x_pred, x_whole))
   }, error = function(e) {
-    return(rep(NA, length(x_pred)))
+    rep(NA_real_, length(x_pred) + length(x_whole))
   })
 }
+# OLD least-squares version (until 2026-12-29)
+# # Define a function to fit model and return predictions
+# fit_lognorm <- function(df) {
+#   x_vals <- df$num_grid_cells
+#   y_vals <- df$n
+#
+#   weights_norm <- y_vals / sum(y_vals)
+#   start_meanlog <- sum(weights_norm * log(x_vals + 1))
+#   start_sdlog   <- sqrt(sum(weights_norm * (log(x_vals + 1) - start_meanlog)^2))
+#
+#   tryCatch({
+#     fit <- nlsLM(
+#       y_vals ~ a * dlnorm(x_vals, meanlog, sdlog),
+#       start = list(a = max(y_vals), meanlog = start_meanlog, sdlog = start_sdlog)
+#     )
+#     preds <- predict(fit, newdata = data.frame(x_vals = x_pred))
+#     return(preds)
+#   }, error = function(e) {
+#     return(rep(NA, length(x_pred)))
+#   })
+# }
 
 # Bootstrapping: resample and fit multiple times
 set.seed(SEEDnumber+1)
@@ -1344,58 +1377,91 @@ boot_preds <- replicate(n_boot, {
 }, simplify = "matrix")
 
 # Calculate summary statistics across bootstraps
+if (mean(is.na(boot_preds[1, ])) > 0.05) {
+  warning(sum(is.na(boot_preds[1, ])), " of ", n_boot, " bootstrap fits of the plant curve failed.",
+          call. = FALSE)
+}
+# One row per range size (x_pred, then x_whole); columns = 2.5%, 50%, 97.5%
+boot_q <- t(apply(boot_preds, 1, quantile, probs = c(0.025, 0.5, 0.975), na.rm = TRUE, names = FALSE))
+rows_pred  <- seq_along(x_pred)
+rows_whole <- length(x_pred) + seq_along(x_whole)
 ci_df <- data.frame(
   num_grid_cells = x_pred,
-  lower = apply(boot_preds, 1, function(x) quantile(x, 0.025, na.rm = TRUE)),
-  upper = apply(boot_preds, 1, function(x) quantile(x, 0.975, na.rm = TRUE)),
-  median = apply(boot_preds, 1, function(x) median(x, na.rm = TRUE))
-
+  lower  = boot_q[rows_pred, 1],
+  upper  = boot_q[rows_pred, 3],
+  median = boot_q[rows_pred, 2]
 )
 
-x_valsLower <- ci_df$num_grid_cells
-y_valsLower <- ci_df$lower
+# Scaling factor of every resample, calculated as for the best estimate: tallest
+# animal bin / peak of the plant curve over the whole-cell range sizes observed.
+# Its 2.5% and 97.5% quantiles give the bounds of the surrogate estimate below.
+rows_peak <- rows_whole[x_whole >= min(plant_df$num_grid_cells) & x_whole <= max(plant_df$num_grid_cells)]
+boot_sf   <- animal_max / apply(boot_preds[rows_peak, , drop = FALSE], 2, max)
 
-x_valsUpper <- ci_df$num_grid_cells
-y_valsUpper <- ci_df$upper
-
-# Fit log-normal model to lower CI
-weights_norm_lower <- y_valsLower / sum(y_valsLower)
-start_meanlog_lower <- sum(weights_norm_lower * log(x_valsLower + 1))
-start_sdlog_lower   <- sqrt(sum(weights_norm_lower * (log(x_valsLower + 1) - start_meanlog_lower)^2))
-
-lognorm_lower_fit <- nlsLM(
-  y_valsLower ~ a * dlnorm(x_valsLower, meanlog, sdlog),
-    start = list(a = max(y_valsLower), meanlog = start_meanlog_lower, sdlog = start_sdlog_lower)
-  )
-
-# lognorm_lower_fit <- nls(
-#   y_valsLower ~ a * dlnorm(x_valsLower, meanlog, sdlog),
-#   start = list(a = max(y_valsLower), meanlog = mean(log(x_valsLower)), sdlog = sd(log(x_valsLower))),
-#   control = nls.control(maxiter = 200, warnOnly = TRUE)
-# )
-
-# Fit log-normal model to upper CI
-weights_norm_Upper <- y_valsUpper / sum(y_valsUpper)
-start_meanlog_Upper <- sum(weights_norm_Upper * log(x_valsUpper + 1))
-start_sdlog_Upper   <- sqrt(sum(weights_norm_Upper * (log(x_valsUpper + 1) - start_meanlog_Upper)^2))
-
-lognorm_Upper_fit <- nlsLM(
-  y_valsUpper ~ a * dlnorm(x_valsUpper, meanlog, sdlog),
-  start = list(a = max(y_valsUpper), meanlog = start_meanlog_Upper, sdlog = start_sdlog_Upper)
-)
-
-# lognorm_Upper_fit <- nls(
-#   y_valsUpper ~ a * dlnorm(x_valsUpper, meanlog, sdlog),
-#   start = list(a = max(y_valsUpper), meanlog = mean(log(x_valsUpper)), sdlog = sd(log(x_valsUpper))),
-#   control = nls.control(maxiter = 200, warnOnly = TRUE)
-# )
-
+# Fit log-normal models to the lower and upper CI curves, with the same
+# maximum-likelihood fit (the curve values are used as expected species counts)
+lognorm_lower_fit <- fit_plant_extent_staged(x_whole, boot_q[rows_whole, 1],
+                                             n_cells = plant_extent_fit$n_cells)
+lognorm_Upper_fit <- fit_plant_extent_staged(x_whole, boot_q[rows_whole, 3],
+                                             n_cells = plant_extent_fit$n_cells)
 
 # Predict over range
-x_pred <- ci_df$num_grid_cells
-y_pred <- predict(lognorm_lower_fit, newdata = data.frame(x_vals = x_pred))
-
-y_predUpper <- predict(lognorm_Upper_fit, newdata = data.frame(x_vals = x_pred))
+y_pred      <- predict_lognormal_extent(lognorm_lower_fit, x_pred)
+y_predUpper <- predict_lognormal_extent(lognorm_Upper_fit, x_pred)
+# OLD least-squares version (until 2026-12-29)
+# # Calculate summary statistics across bootstraps
+# ci_df <- data.frame(
+#   num_grid_cells = x_pred,
+#   lower = apply(boot_preds, 1, function(x) quantile(x, 0.025, na.rm = TRUE)),
+#   upper = apply(boot_preds, 1, function(x) quantile(x, 0.975, na.rm = TRUE)),
+#   median = apply(boot_preds, 1, function(x) median(x, na.rm = TRUE))
+#
+# )
+#
+# x_valsLower <- ci_df$num_grid_cells
+# y_valsLower <- ci_df$lower
+#
+# x_valsUpper <- ci_df$num_grid_cells
+# y_valsUpper <- ci_df$upper
+#
+# # Fit log-normal model to lower CI
+# weights_norm_lower <- y_valsLower / sum(y_valsLower)
+# start_meanlog_lower <- sum(weights_norm_lower * log(x_valsLower + 1))
+# start_sdlog_lower   <- sqrt(sum(weights_norm_lower * (log(x_valsLower + 1) - start_meanlog_lower)^2))
+#
+# lognorm_lower_fit <- nlsLM(
+#   y_valsLower ~ a * dlnorm(x_valsLower, meanlog, sdlog),
+#     start = list(a = max(y_valsLower), meanlog = start_meanlog_lower, sdlog = start_sdlog_lower)
+#   )
+#
+# # lognorm_lower_fit <- nls(
+# #   y_valsLower ~ a * dlnorm(x_valsLower, meanlog, sdlog),
+# #   start = list(a = max(y_valsLower), meanlog = mean(log(x_valsLower)), sdlog = sd(log(x_valsLower))),
+# #   control = nls.control(maxiter = 200, warnOnly = TRUE)
+# # )
+#
+# # Fit log-normal model to upper CI
+# weights_norm_Upper <- y_valsUpper / sum(y_valsUpper)
+# start_meanlog_Upper <- sum(weights_norm_Upper * log(x_valsUpper + 1))
+# start_sdlog_Upper   <- sqrt(sum(weights_norm_Upper * (log(x_valsUpper + 1) - start_meanlog_Upper)^2))
+#
+# lognorm_Upper_fit <- nlsLM(
+#   y_valsUpper ~ a * dlnorm(x_valsUpper, meanlog, sdlog),
+#   start = list(a = max(y_valsUpper), meanlog = start_meanlog_Upper, sdlog = start_sdlog_Upper)
+# )
+#
+# # lognorm_Upper_fit <- nls(
+# #   y_valsUpper ~ a * dlnorm(x_valsUpper, meanlog, sdlog),
+# #   start = list(a = max(y_valsUpper), meanlog = mean(log(x_valsUpper)), sdlog = sd(log(x_valsUpper))),
+# #   control = nls.control(maxiter = 200, warnOnly = TRUE)
+# # )
+#
+#
+# # Predict over range
+# x_pred <- ci_df$num_grid_cells
+# y_pred <- predict(lognorm_lower_fit, newdata = data.frame(x_vals = x_pred))
+#
+# y_predUpper <- predict(lognorm_Upper_fit, newdata = data.frame(x_vals = x_pred))
 } else {
   message("COUNT-ONLY MODE (estimateBounds = FALSE): skipping the bootstrap of the plant extent model; plant CI bounds are NA.")
 }  # end if (!skip_plant_ci): bootstrap CI of the plant extent model
@@ -1448,12 +1514,14 @@ if (skip_plant_ci) {
 } else {
 fit_predUpper <- data.frame(
   num_grid_cells = x_pred,
-  fitted = predict(lognorm_Upper_fit, newdata = data.frame(x_vals = x_pred))
+  fitted = predict_lognormal_extent(lognorm_Upper_fit, x_pred)
+  # fitted = predict(lognorm_Upper_fit, newdata = data.frame(x_vals = x_pred))  # OLD
 )
 
 fit_predLower <- data.frame(
   num_grid_cells = x_pred,
-  fitted = predict(lognorm_lower_fit, newdata = data.frame(x_vals = x_pred))
+  fitted = predict_lognormal_extent(lognorm_lower_fit, x_pred)
+  # fitted = predict(lognorm_lower_fit, newdata = data.frame(x_vals = x_pred))  # OLD
 )
 
 }  # end else: plant CI curves from the bootstrap
@@ -1463,7 +1531,16 @@ fit_predLower <- data.frame(
 
 print("Calculating gamma richness of animal based on species richness scaling, with error ranges.")
 
-plant_fit_max <- max(fit_predUpper$fitted)
+# Scaling factors of the lower and upper bounds (NA if the bootstrap was skipped).
+# A custom scale is fixed, so it has no range.
+surrogate_sf_bounds <- if (skip_plant_ci) {
+  c(NA_real_, NA_real_)
+} else if (!is.null(customScale)) {
+  c(customScale, customScale)
+} else {
+  quantile(boot_sf, probs = c(0.025, 0.975), na.rm = TRUE, names = FALSE)
+}
+
 colnames(fit_predUpper)[2]<-"n"
 
 if ( !.amani_estimateBounds || gammaErrorType == "narrow"){
@@ -1483,7 +1560,9 @@ if ( !.amani_estimateBounds || gammaErrorType == "narrow"){
 ###allows specifying a custom scaling factor (mostly for troubleshooting)
 if ( is.null( customScale)) {
   
-  extent_sf_here <- (animal_max / plant_fit_max)
+  extent_sf_here <- surrogate_sf_bounds[2]
+  # OLD (until 2026-12-29; the upper curve gave the smaller scaling factor):
+  # extent_sf_here <- animal_max / max(fit_predUpper$n)
   
   if (spatial == "explicit") {
     # spatially explicit simulation (uses empirical / distance-weighted structure)
@@ -1522,7 +1601,6 @@ if ( is.null( customScale)) {
 
 
 
-plant_fit_max <- max(fit_predLower$fitted)
 ###allows specifying a custom scaling factor (mostly for troubleshooting)
 
 
@@ -1542,7 +1620,8 @@ if ( !.amani_estimateBounds || gammaErrorType == "narrow"){
 
 if ( is.null( customScale)) {
   
-  extent_sf_here <- (animal_max / plant_fit_max)
+  extent_sf_here <- surrogate_sf_bounds[1]
+  # OLD (until 2026-12-29): extent_sf_here <- animal_max / max(fit_predLower$fitted)
   colnames(fit_predLower)[2]<-"n"
   
   if (spatial == "explicit") {
@@ -1576,12 +1655,23 @@ if ( is.null( customScale)) {
   
 }}
 
-# Surrogate-only bounds: total species count from the plant CI curves
-# *without* the sampling-extension correction.  Uses column position [[2]]
-# because the upper frame is renamed "n" on line 1170 while the lower frame
-# may still be called "fitted" if bounds were skipped.
-partialGamma_upr <- round(sum(fit_predUpper[[2]] * (animal_max / max(fit_predUpper[[2]]))))
-partialGamma_lwr <- round(sum(fit_predLower[[2]] * (animal_max / max(fit_predLower[[2]]))))
+# Surrogate-only bounds, *without* the sampling-extension correction. Calculated
+# as the best estimate: scaling factor x all Amazon plant species (the shape shift
+# does not change the species total), with the lower and upper scaling factors of
+# the bootstrap. They cover the uncertainty of the plant curve only.
+partialGamma_bounds_unfloored <- round(sum(plant_distribution$n) * surrogate_sf_bounds)
+# Same observed-richness floor as the best estimate
+partialGamma_bounds <- partialGamma_bounds_unfloored
+if (!is.null(richness_floor_best) && is.finite(richness_floor_best$observed)) {
+  partialGamma_bounds <- pmax(partialGamma_bounds, richness_floor_best$observed)
+}
+partialGamma_lwr <- partialGamma_bounds[1]
+partialGamma_upr <- partialGamma_bounds[2]
+# OLD (until 2026-12-29): summed the CI curves, so it covered only the sampled
+# cells, counted each whole cell ~10 times (0.1-cell steps) and, with each curve
+# scaled to its own peak, kept almost none of the uncertainty.
+# partialGamma_upr <- round(sum(fit_predUpper[[2]] * (animal_max / max(fit_predUpper[[2]]))))
+# partialGamma_lwr <- round(sum(fit_predLower[[2]] * (animal_max / max(fit_predLower[[2]]))))
 
 # Resolve the final upper/lower bounds to report, based on gammaErrorType.
 # "full"   -> gamma_upr of the upperEstSpRich run  +  gamma_lwr of the lowerEstSpRich run
@@ -1674,6 +1764,12 @@ output_text <- paste0(
   "Best estimate from plant surrogate model:     ", gammaRichnessEst_report, " species\n",
   "Upper bound (plant CI):  ", partialGamma_upr, " species\n",
   "Lower bound (plant CI):  ", partialGamma_lwr, " species\n",
+  if (!skip_plant_ci && any(partialGamma_bounds != partialGamma_bounds_unfloored)) {
+    paste0("Unfloored plant CI: ", partialGamma_bounds_unfloored[1], " to ", partialGamma_bounds_unfloored[2],
+           " species (raised to the observed richness, see below)\n")
+  } else {
+    ""
+  },
   if (skip_plant_ci) "(Plant CI bounds not computed: count-only run with estimateBounds = FALSE.)\n\n" else "\n",
   
   if (!is.null(gammaRichnessFromSamplingModel_best)) {
@@ -1710,8 +1806,9 @@ output_text <- paste0(
     "Bounds (narrow mode): gamma_upr and gamma_lwr from the sampling-model prediction interval of the best-estimate run only.\n\n"
   },
   "Shape-shifting: When fit_params includes 'meanlog' or 'sdlog', the ",
-  "empirical plant range-size distribution is warped in log-space to match ",
-  "the animal data's Amazonian spatial extent shape before amplitude scaling.",
+  "Amazon-wide plant range sizes are redrawn from a log-normal whose meanlog and sdlog ",
+  "are moved by the animal - plant differences (maximum-likelihood fits on whole cells, ",
+  "same sampled cells) before amplitude scaling. ",
   
   "Description of animal sampling extension model: Surrogate model shows predictable richness shortfalls in simulation, based mostly on incomplete sampling of species (also endemism of the sites being sampled and sampling evenness across sites). The surrogate model is a multi-dimensional linear model (parameterized in simulation) that takes the predicted gamma of the surrogate model and extends it to the predicted actual gamma. The particular model used varies depending on if the fill_plants option was used."
 )

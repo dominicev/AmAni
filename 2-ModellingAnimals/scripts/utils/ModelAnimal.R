@@ -37,7 +37,7 @@ modelAnimal<-function(
              "combined_endemism", "scaling_factors", "ratio_median",
              "fit_pred_shifted", "lognorm_fit_animal",
              ".amani_delta_meanlog", ".amani_ratio_sdlog", ".amani_plant_mdd_meanlog",
-             ".amani_filled_species",
+             ".amani_filled_species", ".amani_amazon_n_cells",
              # Set conditionally (or via <<-) and later tested with exists():
              # a leftover would be silently mistaken for the current run's.
              ".amani_filter_summary", ".amani_standin_cells", "gammaRichnessFromSamplingModel",
