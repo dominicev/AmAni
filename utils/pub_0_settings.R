@@ -16,6 +16,15 @@ PUB_SETTINGS <- list(
   # groups are left out: birds are shown as one dataset, "birds_ranges" (all
   # Amazonian birds from BirdLife range maps, label "Birds").
   exclude     = c("antbirds", "finches", "tyrannidae"),
+  # Also left out of the sampling plots (fig_sampling_retention() and
+  # fig_cell_distributions()): datasets that no analysis uses. GBIF-only,
+  # curated and combined variants of the organisms we do use stay in.
+  #   allCombined     all animals pooled
+  #   allRoaches      cockroach GBIF records: never combined with the curated
+  #                   data, and no cell passed the filter
+  #   flies_strict30  filter-threshold test of the flies dataset
+  #   Miridae         not part of the pipeline run
+  exclude_sampling = c("allCombined", "allRoaches", "flies_strict30", "Miridae"),
 
   # --- Which model run is "the" result ----------------------------------------
   # Used by the publication figures and by summarize_all() /

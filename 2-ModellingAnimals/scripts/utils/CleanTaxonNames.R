@@ -152,8 +152,10 @@ clean_taxon_names <- function(
   gbif_match <- NULL
   for (attempt in seq_len(max_retries)) {
     gbif_match <- tryCatch(
+      # checklistKey = the GBIF backbone. Always name it: rgbif 3.9.0 made the Catalogue of Life the default.
       rgbif::name_backbone_checklist(
         name_data   = name_data,
+        checklistKey = "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c",
         bucket_size = bucket_size,
         sleep       = sleep
       ),

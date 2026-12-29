@@ -3,15 +3,19 @@
 # Simulated-data counterpart of 6-GroundTruthTesting/scripts/07_plotSignificantEffects.R
 # (same panel style): a green (accurate) to red (inaccurate) gradient behind each
 # panel with a semi-transparent white grid over it, boxes for categories and a
-# linear fit for continuous variables, grey points = underestimates,
-# white = overestimates. Only the SURROGATE model's error is shown.
+# linear fit for continuous variables. Only the SURROGATE model's error is shown.
 #
 # Two versions of the figure, both on the PROPORTIONAL error:
 #   abs_prop_error     |surrogate / truth - 1|  (0 = exact, 0.5 = off by half the
 #                      species; gradient green at 0)
 #   signed_prop_error   surrogate / truth - 1   (negative = underestimate; gradient
 #                      green at 0, red at large |error| either way; dashed line at 0)
-# Circles = fill_plants FALSE, triangles = TRUE.
+# Circles = fill_plants FALSE, triangles = TRUE. Point colour: on the absolute error,
+# grey = underestimate, white = overestimate; on the signed error, where the axis
+# already shows the direction, fill_plants again (white = FALSE, black = TRUE).
+# Every panel holds two models, one per fill_plants level, as the extension model
+# of 7-PredictiveModel.R: white line = FALSE, black line = TRUE, each with its own
+# statistics (utils/fillTrends.R).
 #
 # ALL effects are plotted, significant or not: every organism and sampling
 # independent variable of the PART 1 multivariable model has a panel. The
@@ -74,6 +78,14 @@
 #                      slightly in design (50 cells, all species sampled) and
 #                      carried most of the slope. Organism-like samples are
 #                      never used.
+# Every panel is then down-sampled to equal numbers of samples along its x axis
+# (utils/balanceSamples.R), so no group of samples dominates a fit:
+#   designed factors   the smallest level sets the number per level, with the same
+#                      mix of designs in every level (balance_rules below)
+#   measured variables five equal-width bins of the x axis, same number per bin;
+#                      a bin with fewer samples than that keeps all it has
+# The samples kept are the most representative of their group (k-medoids on the
+# sample characteristics, never on the error).
 # All runs at the baseline settings of run_animal_model: fill_animals = FALSE,
 # all three fit parameters, no completeness floor. fill_plants = TRUE is included
 # where it is evenly represented: pair_samples() keeps only samples run at both
@@ -97,6 +109,8 @@
 #   sim_significant_effects_organism_like_<dv>.png / .pdf / .svg   organism-like set
 #     (<dv> = abs_prop_error or signed_prop_error)
 #   sim_significant_effects_stats.csv  n and test statistics of every set x DV x panel
+#   sim_significant_effects_balance.csv  samples per group of every panel before
+#                                      and after down-sampling
 #   sim_sample_spacing.csv             cell spacing ratio per sample (cache; includes
 #                                      the organism-like samples)
 #   sim_spacing_design_match.csv       random-sampled samples ranked by match to fewCellBlocks
@@ -125,6 +139,8 @@ if (exists(".amani_wd")) setwd(.amani_wd) else if (!file.exists("AmAni.manager.R
     dirname(rstudioapi::getSourceEditorContext()$path)
   setwd(file.path(here, "..", ".."))
 }
+source("./5-SensitivityTesting/scripts/utils/balanceSamples.R")
+source("./5-SensitivityTesting/scripts/utils/fillTrends.R")
 res_dir   <- "./5-SensitivityTesting/results"
 truth_dir <- "./5-SensitivityTesting/output/trueDatasets"
 out_dir   <- file.path(res_dir, "p_significant_effects")
@@ -625,6 +641,45 @@ specs_org <- c(list(
                        xlab = "Cell spacing / random (1 = random)", x_ref = 1)), meas_org)
 if (org_truth_varied) specs_org$true_endem_org <- org_endem_spec
 
+# ── Equal numbers of samples along the x axis of every panel ────────────────────
+# Sample characteristics that decide which samples represent a group (no error or
+# model output among them)
+balance_features <- c("n_grid_cells", "trueSpeciesRichness", "prop_species", "evenness_num", "log_records",
+                      "log_range", "chao2_completeness", "comp_mean", "comp_sd")
+#' Columns used by the balancing: numeric features and design strata
+#' @param specs Named list of panel specs.
+#' @return specs with the columns added to every dd.
+add_balance_cols <- function(specs) {
+  lapply(specs, function(sp) {
+    if (is.null(sp$dd)) return(sp)
+    sp$dd <- copy(sp$dd)[, `:=`(evenness_num = as.numeric(sampling_evenness), log_records = log(total_observations),
+                                log_range = log(sample_mean_range_size),
+                                truth_part = fifelse(grepl("^(Endemism|Richness)\\.", scenario),
+                                                     sub("-[^-]+$", "", scenario), "baseline"),
+                                org_design = paste(organism_group, round(exp(n_grid_cells) / 100), prop_species, sampling_evenness))]
+    sp
+  })
+}
+# Panels not listed: measured variables, binned
+balance_rules <- list(
+  main = list(true_richness = list(by = "level"), true_endemism = list(by = "level"),
+              n_cells = list(by = "level", strata = "profile"),
+              share_species = list(by = "level", strata = "n_sites_design"),
+              evenness = list(by = "level")),
+  organism_like = list(true_rich_endem = list(by = "level", strata = "org_design"),
+                       true_endem_org = list(by = "level", strata = "org_design"),
+                       organism_like = list(by = "level", strata = "truth_part"),
+                       n_cells = list(by = "level", strata = "truth_part"),
+                       share_species = list(by = "level", strata = "truth_part"),
+                       evenness = list(by = "level", strata = "truth_part")))
+message("Balancing, main set (samples per group):")
+specs_main <- balance_specs(add_balance_cols(specs_main), balance_rules$main, "input_file", balance_features)
+message("Balancing, organism-like set:")
+specs_org  <- balance_specs(add_balance_cols(specs_org), balance_rules$organism_like, "input_file", balance_features)
+fwrite(rbind(cbind(sample_set = "main", balance_table(specs_main)),
+             cbind(sample_set = "organism_like", balance_table(specs_org))),
+       file.path(out_dir, "sim_significant_effects_balance.csv"))
+
 # Each figure = sections of rows of 4 slots. A section has a left and a right
 # block (read row by row) with a header per block (head_left / head_right) or
 # one header across the row (head). "legend_note" is the legend plus the data
@@ -632,7 +687,8 @@ if (org_truth_varied) specs_org$true_endem_org <- org_endem_spec
 note_main <- paste0("Designed characteristics use only the\n",
                     "simulation test that varied them; measured\n",
                     "ones (range size of sampled species and\n",
-                    "the lower section) use every sample. Baseline\n",
+                    "the lower section) use all tests. Down-sampled\n",
+                    "to equal numbers along each x axis. Baseline\n",
                     "settings, both fill_plants levels on the\n",
                     "same samples. Organism-like samples\n",
                     "are excluded (own figure). Clustering:\n",
@@ -640,7 +696,8 @@ note_main <- paste0("Designed characteristics use only the\n",
 note_org <- paste0("Organism-like samples only (10 designs\n",
                    "x 4 replicates",
                    if (org_truth_varied) paste0(" on ", o_n_truths, " truths") else "",
-                   "), baseline\nsettings, both fill_plants levels. Their\n",
+                   "),\ndown-sampled to equal numbers along each\n",
+                   "x axis. Baseline settings, both\nfill_plants levels. Their\n",
                    "characteristics vary together across\n",
                    "the designs, so the panels are not\n",
                    "independent tests.")
@@ -700,14 +757,7 @@ bg_layer <- function(y_lim, signed, n = 400) {
   annotation_raster(matrix(adjustcolor(col, alpha.f = 0.5), ncol = 1),
                     xmin = -Inf, xmax = Inf, ymin = y_lim[1], ymax = y_lim[2], interpolate = TRUE)
 }
-dir_fill <- scale_fill_manual(values = c(under = "grey45", over = "white"),
-                              labels = c(under = "Under-estimated gamma richness",
-                                         over = "Over-estimated gamma richness"),
-                              name = NULL, drop = FALSE)
-fp_shape <- scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 24),
-                               labels = c("FALSE" = "Plant ranges not filled",
-                                          "TRUE" = "Plant ranges filled"),
-                               name = NULL, drop = FALSE)
+# Points, trend lines and statistics per fill_plants level: utils/fillTrends.R
 panel_theme <- theme_minimal(base_size = 11) +
   theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 14, lineheight = 0.9),
         plot.subtitle = element_text(hjust = 0.5, size = 11, colour = "grey25"),   # treatment name
@@ -777,53 +827,40 @@ make_panel <- function(spec, key, ctx) {
   dd <- copy(spec$dd)[!is.na(x) & !is.na(get(ctx$y_col))]
   dd[, y := as.numeric(get(ctx$y_col))]
   y_br <- inner_breaks(ctx$y_lim)
+  pf   <- point_fill(ctx$signed)
   base <- c(list(bg_layer(ctx$y_lim, ctx$signed)))
-  fp_lab <- paste(sort(unique(dd$fp_run)), collapse = "+")
-
+  dd[, y_plot := y]
   if (spec$type == "num") {
-    sm <- summary(lm(y ~ x, data = dd))
-    st <- data.table(dv = ctx$dv, panel = key, type = "lm", n = nrow(dd), fill_plants = fp_lab,
-                     eta2 = sm$r.squared, F_value = sm$fstatistic[1], p_value = coef(sm)[2, 4],
-                     slope = coef(sm)[2, 1], r2 = sm$r.squared)
-    lab <- sprintf("slope = %s,  R2 = %.3f,  p = %s  |  n = %d", signif(coef(sm)[2, 1], 3), sm$r.squared,
-                   format.pval(coef(sm)[2, 4], digits = 2), nrow(dd))
     x_rng <- range(c(dd$x, spec$x_ref))                       # keep the reference line in view
     x_lim <- x_rng + c(-1, 1) * 0.05 * diff(x_rng)
     x_br  <- if (is.null(spec$x_breaks)) inner_breaks(x_lim) else spec$x_breaks
     x_lb  <- if (is.null(spec$x_labels)) waiver() else spec$x_labels
+    tr <- trend_layers(dd)
     p <- ggplot(dd, aes(x, y)) + base + grid_layers(y_br, x_br)
     if (ctx$signed) p <- p + geom_hline(yintercept = 0, linetype = "dashed", colour = "grey20", linewidth = 0.5)
     # Optional x reference (e.g. spacing ratio 1 = random cell placement)
     if (!is.null(spec$x_ref)) p <- p + geom_vline(xintercept = spec$x_ref, linetype = "dashed",
                                                   colour = "grey20", linewidth = 0.5)
     p <- p +
-      geom_smooth(method = "lm", formula = y ~ x, colour = "black", fill = "grey40", alpha = 0.35, linewidth = 0.7) +
-      geom_point(aes(fill = direction, shape = fp_run), colour = "grey15", size = 1.8, alpha = 0.85) +
+      tr$band + geom_point(aes(fill = .data[[pf$var]], shape = fp_run, colour = fp_run), size = 1.8, stroke = 0.4,
+                           alpha = 0.85) + tr$line +
       scale_x_continuous(breaks = x_br, labels = x_lb) +
       coord_cartesian(xlim = x_lim, ylim = ctx$y_lim, expand = FALSE)
   } else {
     dd <- dd[, x := droplevels(x)]
-    an  <- anova(lm(y ~ x, data = dd))
-    eta <- an[["Sum Sq"]][1] / sum(an[["Sum Sq"]])
-    st  <- data.table(dv = ctx$dv, panel = key, type = "anova", n = nrow(dd), fill_plants = fp_lab,
-                      eta2 = eta, F_value = an[["F value"]][1], p_value = an[["Pr(>F)"]][1],
-                      slope = NA_real_, r2 = NA_real_)
-    lab <- sprintf("eta2 = %.3f,  p = %s  |  n = %d", eta, format.pval(an[["Pr(>F)"]][1], digits = 2), nrow(dd))
     p <- ggplot(dd, aes(x, y)) + base + grid_layers(y_br)
     if (ctx$signed) p <- p + geom_hline(yintercept = 0, linetype = "dashed", colour = "grey20", linewidth = 0.5)
     p <- p +
-      geom_boxplot(fill = "white", colour = "grey20", outlier.shape = NA, width = 0.6, fatten = 0) +
-      stat_summary(fun = median, geom = "crossbar", width = 0.6, linetype = "dashed", linewidth = 0.6, fatten = 1) +
-      stat_summary(fun = mean, geom = "crossbar", width = 0.3, linewidth = 1.1, fatten = 1) +
-      geom_jitter(aes(fill = direction, shape = fp_run), colour = "grey15", width = 0.15, height = 0,
-                  size = 1.6, alpha = 0.85) +
+      box_layers(dd, pf) +
+      scale_x_continuous(breaks = seq_len(nlevels(dd$x)), labels = levels(dd$x)) +
       coord_cartesian(xlim = c(0.4, nlevels(dd$x) + 0.6), ylim = ctx$y_lim, expand = FALSE)
   }
+  fs <- fill_stats(dd, spec$type, ctx$dv, key)
   p <- p + annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
-                    fill = adjustcolor("white", 0.6), label = lab) +
-    dir_fill + fp_shape + scale_y_continuous(breaks = y_br) +
+                    fill = adjustcolor("white", 0.6), label = fs$label, lineheight = 1) +
+    pf$scales + fp_shape + scale_y_continuous(breaks = y_br) +
     labs(title = spec$title, subtitle = panel_subtitle(spec), x = spec$xlab) + panel_theme
-  list(plot = p, stats = st)
+  list(plot = p, stats = fs$stats)
 }
 
 #' Build, draw and save one version of the figure for one sample set
@@ -845,21 +882,16 @@ plot_significant_effects <- function(dv_name, set_name, verbose = TRUE) {
   y_all <- unlist(lapply(keys, function(k) set$specs[[k]]$dd[[dv_spec$col]]))
   y_lim <- if (dv_spec$signed) {
     span <- diff(range(y_all, na.rm = TRUE))
-    c(min(y_all, na.rm = TRUE) - 0.04 * span, max(y_all, na.rm = TRUE) + 0.18 * span)
-  } else c(0, max(y_all, na.rm = TRUE) * 1.18)
+    c(min(y_all, na.rm = TRUE) - 0.04 * span, max(y_all, na.rm = TRUE) + 0.2 * span)
+  } else c(0, max(y_all, na.rm = TRUE) * 1.2)
   ctx <- list(dv = dv_name, y_col = dv_spec$col, y_lim = y_lim, signed = dv_spec$signed)
   panels <- lapply(setNames(keys, keys), function(k) make_panel(set$specs[[k]], k, ctx))
   g <- lapply(panels, function(pn) ggplotGrob(pn$plot))
 
   # Legend and data note for the free slot(s) of the organism block
-  leg_dat <- data.frame(x = 1:2, y = 1, direction = factor(c("under", "over"), levels = c("under", "over")),
-                        fp_run = c("FALSE", "TRUE"))
-  leg_plot <- ggplot(leg_dat, aes(x, y, fill = direction, shape = fp_run)) +
-    geom_point(size = 5, stroke = 1.2) + dir_fill + fp_shape +
-    guides(fill  = guide_legend(order = 1, override.aes = list(shape = 21, size = 5)),
-           shape = guide_legend(order = 2, override.aes = list(fill = "grey70", size = 4))) +
+  leg_plot <- fill_legend_plot(dv_spec$signed) +
     theme_void() + theme(legend.position = "bottom", legend.direction = "vertical", legend.box = "vertical",
-                         legend.text = element_text(face = "bold", size = 12))
+                         legend.key.width = unit(1.3, "cm"), legend.text = element_text(face = "bold", size = 12))
   leg_gt <- ggplotGrob(leg_plot)                               # the guide grob itself, so it centres in its slot
   leg_i  <- which(grepl("guide-box", leg_gt$layout$name) &
                     !vapply(leg_gt$grobs, inherits, logical(1), "zeroGrob"))[1]
@@ -918,4 +950,4 @@ plot_significant_effects <- function(dv_name, set_name, verbose = TRUE) {
 stats <- rbindlist(lapply(names(sample_sets), function(set_name)
   rbindlist(lapply(names(dv_versions), plot_significant_effects, set_name = set_name))))
 fwrite(stats, file.path(out_dir, "sim_significant_effects_stats.csv"))
-print(stats[, .(sample_set, dv, panel, n, r2 = round(r2, 3), eta2 = round(eta2, 3), p_value = signif(p_value, 2))])
+print(stats[, .(sample_set, dv, panel, fill_plants, n, r2 = round(r2, 3), eta2 = round(eta2, 3), p_value = signif(p_value, 2))])

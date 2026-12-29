@@ -5,8 +5,11 @@
 # stay untouched) so that the bird figures (07, 08, 09) are drawn exactly as the
 # simulation figures: green (accurate) to red gradient, semi-transparent white
 # grid over it, boxes with dashed median and thick mean, linear fit with grey
-# band, grey points = underestimates, white = overestimates, circles = plant
-# ranges not filled, triangles = filled; panel label with the bivariate test.
+# band, circles = plant ranges not filled, triangles = filled; panel label with
+# the bivariate test. Point colour: on the absolute error, grey = underestimate,
+# white = overestimate; on the signed error, where the axis already shows the
+# direction, plant filling again (white = not filled, black = filled). Every panel
+# holds two models, one per filling (white / black line), with their own statistics.
 # Keep in step with the step 5 scripts when their style changes.
 #
 # One departure from step 5: the y axis is linear from -1 to 1 and logarithmic
@@ -22,6 +25,14 @@ suppressMessages({
   library(gridExtra)
   library(grid)
 })
+
+# Equal numbers of samples along the x axis of every panel: same code as step 5
+source(file.path(gt_project_root(), "5-SensitivityTesting", "scripts", "utils", "balanceSamples.R"))
+# Two models per panel (plant ranges unfilled / filled), points and legend
+source(file.path(gt_project_root(), "5-SensitivityTesting", "scripts", "utils", "fillTrends.R"))
+# Sample characteristics that decide which samples represent a group (no error)
+gt_balance_features <- c("log_n_cells", "log_truth_species", "log_records_per_cell", "sample_mean_log_range",
+                         "chao2_completeness", "chao1_comp_mean", "chao1_comp_sd")
 
 # ── Accuracy measures drawn (one figure version each) ───────────────────────────
 gt_dv_versions <- list(
@@ -60,14 +71,6 @@ bg_layer <- function(y_lim, signed, g_lim = y_lim, n = 400) {
   annotation_raster(matrix(adjustcolor(col, alpha.f = 0.5), ncol = 1),
                     xmin = -Inf, xmax = Inf, ymin = y_lim[1], ymax = y_lim[2], interpolate = TRUE)
 }
-dir_fill <- scale_fill_manual(values = c(under = "grey45", over = "white"),
-                              labels = c(under = "Under-estimated gamma richness",
-                                         over = "Over-estimated gamma richness"),
-                              name = NULL, drop = FALSE)
-fp_shape <- scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 24),
-                               labels = c("FALSE" = "Plant ranges not filled",
-                                          "TRUE" = "Plant ranges filled"),
-                               name = NULL, drop = FALSE)
 panel_theme <- theme_minimal(base_size = 11) +
   theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 14, lineheight = 0.9),
         plot.subtitle = element_text(hjust = 0.5, size = 11, colour = "grey25"),   # sim treatment name
@@ -187,7 +190,7 @@ gt_pair_samples <- function(dd, by_x = FALSE, verbose = TRUE) {
 #' @param key Panel name (for the stats table).
 #' @param ctx List: dv, y_col, sign_col, signed, g_lim (the figure-wide colour
 #'   scale, gt_y_limits() of every value in the figure) and optional y_top
-#'   (head room of the panel's own y range, default 0.18).
+#'   (head room of the panel's own y range, default 0.2).
 #' @return list(plot, stats); stats is NULL for a note panel or empty data.
 gt_make_panel <- function(spec, key, ctx) {
   note_panel <- function(text) {
@@ -204,88 +207,55 @@ gt_make_panel <- function(spec, key, ctx) {
   dd[, y_plot := gt_ytrans(y)]
   dd[, direction := factor(fifelse(get(ctx$sign_col) < 0, "under", "over"), levels = c("under", "over"))]
   dd[, fp_run := as.character(fill_plants)]
+  pf <- point_fill(ctx$signed)
   # the panel's own y range (0, or -1 .. 0 for signed error, always in view)
-  y_lim <- gt_y_limits(c(dd$y, 0), ctx$signed, top = if (is.null(ctx$y_top)) 0.18 else ctx$y_top)
+  y_lim <- gt_y_limits(c(dd$y, 0), ctx$signed, top = if (is.null(ctx$y_top)) 0.2 else ctx$y_top)
   y_ax <- gt_y_breaks(y_lim)
   y_br <- y_ax$breaks
   base <- list(bg_layer(y_lim, ctx$signed, ctx$g_lim))
-  fp_lab <- paste(sort(unique(dd$fp_run)), collapse = "+")
-
   if (spec$type == "num") {
-    sm <- summary(lm(y ~ x, data = dd))
-    st <- data.table(dv = ctx$dv, panel = key, type = "lm", n = nrow(dd), fill_plants = fp_lab,
-                     eta2 = sm$r.squared, F_value = sm$fstatistic[1], p_value = coef(sm)[2, 4],
-                     slope = coef(sm)[2, 1], r2 = sm$r.squared)
-    lab <- sprintf("slope = %s,  R2 = %.3f,  p = %s  |  n = %d", signif(coef(sm)[2, 1], 3), sm$r.squared,
-                   format.pval(coef(sm)[2, 4], digits = 2), nrow(dd))
     x_rng <- range(c(dd$x, spec$x_ref))                       # keep the reference line in view
     x_lim <- x_rng + c(-1, 1) * 0.05 * diff(x_rng)
     x_br  <- if (is.null(spec$x_breaks)) inner_breaks(x_lim) else spec$x_breaks[spec$x_breaks >= x_lim[1] & spec$x_breaks <= x_lim[2]]
     x_lb  <- if (is.null(spec$x_labels)) waiver() else spec$x_labels[spec$x_breaks >= x_lim[1] & spec$x_breaks <= x_lim[2]]
-    # linear fit and 95% band on the error scale, drawn on the plotted scale
-    fit <- lm(y ~ x, data = dd)
-    nd  <- data.table(x = seq(min(dd$x), max(dd$x), length.out = 200))
-    pr  <- predict(fit, newdata = nd, interval = "confidence")
-    nd[, `:=`(fit = gt_ytrans(pr[, "fit"]), lwr = gt_ytrans(pr[, "lwr"]), upr = gt_ytrans(pr[, "upr"]))]
+    # linear fits and 95% bands on the error scale, drawn on the plotted scale
+    tr <- trend_layers(dd, gt_ytrans)
     p <- ggplot(dd, aes(x, y_plot)) + base + grid_layers(y_br, x_br)
     if (ctx$signed) p <- p + geom_hline(yintercept = 0, linetype = "dashed", colour = "grey20", linewidth = 0.5)
     if (!is.null(spec$x_ref)) p <- p + geom_vline(xintercept = spec$x_ref, linetype = "dashed",
                                                   colour = "grey20", linewidth = 0.5)
     p <- p +
-      geom_ribbon(data = nd, aes(x = x, ymin = lwr, ymax = upr), inherit.aes = FALSE, fill = "grey40", alpha = 0.35) +
-      geom_line(data = nd, aes(x = x, y = fit), inherit.aes = FALSE, colour = "black", linewidth = 0.7) +
-      geom_point(aes(fill = direction, shape = fp_run), colour = "grey15", size = 1.8, alpha = 0.85) +
+      tr$band + geom_point(aes(fill = .data[[pf$var]], shape = fp_run, colour = fp_run), size = 1.8, stroke = 0.4,
+                           alpha = 0.85) + tr$line +
       scale_x_continuous(breaks = x_br, labels = x_lb) +
       coord_cartesian(xlim = x_lim, ylim = y_lim, expand = FALSE)
   } else {
     dd[, x := droplevels(as.factor(x))]
-    an  <- anova(lm(y ~ x, data = dd))
-    eta <- an[["Sum Sq"]][1] / sum(an[["Sum Sq"]])
-    st  <- data.table(dv = ctx$dv, panel = key, type = "anova", n = nrow(dd), fill_plants = fp_lab,
-                      eta2 = eta, F_value = an[["F value"]][1], p_value = an[["Pr(>F)"]][1],
-                      slope = NA_real_, r2 = NA_real_)
-    lab <- sprintf("eta2 = %.3f,  p = %s  |  n = %d", eta, format.pval(an[["Pr(>F)"]][1], digits = 2), nrow(dd))
-    # box statistics on the error scale (as geom_boxplot: type-7 quartiles,
-    # whiskers to the furthest point within 1.5 IQR), drawn on the plotted scale
-    bx <- dd[, {
-      q <- quantile(y, c(0.25, 0.5, 0.75), names = FALSE)
-      iqr <- q[3] - q[1]
-      .(lower = q[1], middle = q[2], upper = q[3], mean = mean(y),
-        ymin = min(y[y >= q[1] - 1.5 * iqr]), ymax = max(y[y <= q[3] + 1.5 * iqr]))
-    }, by = x]
-    for (col in c("lower", "middle", "upper", "mean", "ymin", "ymax")) set(bx, j = col, value = gt_ytrans(bx[[col]]))
     p <- ggplot(dd, aes(x, y_plot)) + base + grid_layers(y_br)
     if (ctx$signed) p <- p + geom_hline(yintercept = 0, linetype = "dashed", colour = "grey20", linewidth = 0.5)
     p <- p +
-      geom_boxplot(data = bx, aes(x = x, lower = lower, middle = middle, upper = upper, ymin = ymin, ymax = ymax),
-                   inherit.aes = FALSE, stat = "identity", fill = "white", colour = "grey20", width = 0.6, fatten = 0) +
-      geom_crossbar(data = bx, aes(x = x, y = middle, ymin = middle, ymax = middle), inherit.aes = FALSE,
-                    width = 0.6, linetype = "dashed", linewidth = 0.6, fatten = 1) +
-      geom_crossbar(data = bx, aes(x = x, y = mean, ymin = mean, ymax = mean), inherit.aes = FALSE,
-                    width = 0.3, linewidth = 1.1, fatten = 1) +
-      geom_jitter(aes(fill = direction, shape = fp_run), colour = "grey15", width = 0.15, height = 0,
-                  size = 1.6, alpha = 0.85) +
+      box_layers(dd, pf, gt_ytrans) +
+      scale_x_continuous(breaks = seq_len(nlevels(dd$x)), labels = levels(dd$x)) +
       coord_cartesian(xlim = c(0.4, nlevels(dd$x) + 0.6), ylim = y_lim, expand = FALSE)
   }
+  fs <- fill_stats(dd, spec$type, ctx$dv, key)
   p <- p + annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
-                    fill = adjustcolor("white", 0.6), label = lab) +
-    dir_fill + fp_shape + scale_y_continuous(breaks = y_br, labels = y_ax$labels) +
+                    fill = adjustcolor("white", 0.6), label = fs$label, lineheight = 1) +
+    pf$scales + fp_shape + scale_y_continuous(breaks = y_br, labels = y_ax$labels) +
     labs(title = spec$title, subtitle = panel_subtitle(spec), x = spec$xlab) + panel_theme
-  list(plot = p, stats = st)
+  list(plot = p, stats = fs$stats)
 }
 
-#' Legend (direction + plant filling) as a grob, for a free panel slot
+#' Legend as a grob, for a free panel slot
+#'
+#' Absolute error: direction + plant filling. Signed error: plant filling only.
+#' @param signed Logical. Signed figure.
 #' @param text_size Numeric. Legend text size.
 #' @return grob.
-gt_legend_grob <- function(text_size = 12) {
-  leg_dat <- data.frame(x = 1:2, y = 1, direction = factor(c("under", "over"), levels = c("under", "over")),
-                        fp_run = c("FALSE", "TRUE"))
-  leg_plot <- ggplot(leg_dat, aes(x, y, fill = direction, shape = fp_run)) +
-    geom_point(size = 5, stroke = 1.2) + dir_fill + fp_shape +
-    guides(fill  = guide_legend(order = 1, override.aes = list(shape = 21, size = 5)),
-           shape = guide_legend(order = 2, override.aes = list(fill = "grey70", size = 4))) +
+gt_legend_grob <- function(signed, text_size = 12) {
+  leg_plot <- fill_legend_plot(signed) +
     theme_void() + theme(legend.position = "bottom", legend.direction = "vertical", legend.box = "vertical",
-                         legend.text = element_text(face = "bold", size = text_size))
+                         legend.key.width = unit(1.3, "cm"), legend.text = element_text(face = "bold", size = text_size))
   leg_gt <- ggplotGrob(leg_plot)
   leg_i  <- which(grepl("guide-box", leg_gt$layout$name) &
                     !vapply(leg_gt$grobs, inherits, logical(1), "zeroGrob"))[1]

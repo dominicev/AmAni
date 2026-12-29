@@ -301,7 +301,8 @@ pool <- rbindlist(lapply(groups$group, function(g) {
   todo <- setdiff(unique(recs$species), cur$name)
   if (length(todo) && requireNamespace("rgbif", quietly = TRUE)) {
     m <- tryCatch(as.data.table(rgbif::name_backbone_checklist(
-      data.frame(name = todo, kingdom = "Animalia", class = "Aves", stringsAsFactors = FALSE))),
+      data.frame(name = todo, kingdom = "Animalia", class = "Aves", stringsAsFactors = FALSE),
+      checklistKey = "7ddf754f-d193-4cc9-b351-99906754a03b")),   # Catalogue of Life, as in the saved table
       error = function(e) NULL)
     if (!is.null(m)) {
       if (!"species" %in% names(m)) m[, species := NA_character_]

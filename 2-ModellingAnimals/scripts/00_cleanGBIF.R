@@ -102,12 +102,45 @@ species_from_verbatim <- function(x) {
   as.character(name)  # also when there are no names at all
 }
 
+# Accepted species of each name in the Catalogue of Life, looked up through GBIF. `saved` holds
+# earlier answers. Returns name, species (NA when the list does not have the name), order, class.
+catalogue_of_life_names <- function(names, saved = NULL, verbose = TRUE) {
+  new <- setdiff(names, saved$name)
+  if (length(new) == 0) return(saved)
+  if (verbose) message("  Checking ", length(new), " names in the Catalogue of Life")
+  answer <- NULL
+  for (attempt in 1:3) {
+    answer <- tryCatch(
+      suppressMessages(rgbif::name_backbone_checklist(
+        data.frame(name = new, kingdom = "Animalia"),
+        checklistKey = "7ddf754f-d193-4cc9-b351-99906754a03b", bucket_size = 50, sleep = 1)),
+      error = function(e) e)
+    if (!inherits(answer, "error")) break
+    Sys.sleep(10 * attempt)
+  }
+  if (inherits(answer, "error")) {
+    stop("Catalogue of Life lookup failed: ", conditionMessage(answer),
+         ". Try again, or use clean_gbif(..., check_catalogue_of_life = FALSE).", call. = FALSE)
+  }
+  answer <- as.data.table(answer)
+  # A column that is empty for every name is left out of the answer
+  for (column in setdiff(c("canonicalName", "species", "order", "class"), names(answer))) {
+    answer[, (column) := NA_character_]
+  }
+  answer <- unique(answer, by = "verbatim_name")
+  letters_changed <- stringdist::stringdist(answer$verbatim_name, answer$canonicalName, method = "osa")
+  found <- grepl("^[A-Z][a-z]+ [a-z-]+$", answer$species) &
+    (answer$matchType %in% "EXACT" | (answer$matchType %in% "VARIANT" & letters_changed %in% 0:2))
+  answer <- answer[, .(name = verbatim_name, species = fifelse(found, species, NA_character_), order, class)]
+  rbind(saved, answer)
+}
+
 # Fill the blank `species` of records whose verbatimScientificName is a species name.
 # scientificName is never changed. Adds the column name_source ("GBIF" or
 # "verbatimScientificName"). `list_file` receives every recovered name, the name used after the
 # GBIF check, and the names not used with the reason. It is read again in the next run, so
 # only new names are looked up at GBIF.
-recover_species_names <- function(raw, list_file, verbose = TRUE) {
+recover_species_names <- function(raw, list_file, verbose = TRUE, check_catalogue_of_life = TRUE) {
   raw[, name_source := "GBIF"]
   # A column that is empty throughout is read as logical (e.g. order in the reptiles)
   for (column in c("species", "scientificName", "verbatimScientificName", "genus",
@@ -148,8 +181,10 @@ recover_species_names <- function(raw, list_file, verbose = TRUE) {
       hint <- data.frame(name = ask$genus, kingdom = "Animalia", class = ask$class,
                          order = ask$order)
       hint[is.na(hint)] <- ""
+      # checklistKey = the GBIF backbone. Always name it: rgbif 3.9.0 made the Catalogue of Life the default.
       answer <- as.data.table(suppressMessages(
-        rgbif::name_backbone_checklist(hint, bucket_size = 50, sleep = 1)))
+        rgbif::name_backbone_checklist(hint, checklistKey = "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c",
+                                       bucket_size = 50, sleep = 1)))
       for (column in setdiff(c("family", "order", "class", "phylum"), names(answer))) {
         answer[, (column) := NA_character_]
       }
@@ -177,7 +212,8 @@ recover_species_names <- function(raw, list_file, verbose = TRUE) {
   used <- unique(todo[status == "use", .(name, order = fifelse(empty(order), "", order),
                                          class = fifelse(empty(class), "", class))],
                  by = c("name", "order"))
-  checked <- if (!is.null(known)) known[status == "used", .(name, order = fcoalesce(order, ""), class = fcoalesce(class, ""), species, gbif_check)]
+  checked <- if (!is.null(known)) known[!is.na(species) & status != "Catalogue of Life lookup",
+                                                .(name, order = fcoalesce(order, ""), class = fcoalesce(class, ""), species, gbif_check)]
   new <- if (is.null(checked)) used else used[!checked, on = c("name", "order")]
   if (nrow(new) > 0) {
     if (!exists("clean_taxon_names", mode = "function")) {
@@ -200,6 +236,8 @@ recover_species_names <- function(raw, list_file, verbose = TRUE) {
     })
     checked <- rbind(checked, rbindlist(answers))
   }
+  # Names merged by the Catalogue of Life in an earlier run are worked out again below
+  if (!is.null(checked)) checked[grepl("^not matched", gbif_check), species := name]
   if (!is.null(checked)) {
     todo[, order_key := fifelse(empty(order), "", order)]
     todo[checked, on = c("name", order_key = "order"), `:=`(species = i.species, gbif_check = i.gbif_check)]
@@ -209,6 +247,102 @@ recover_species_names <- function(raw, list_file, verbose = TRUE) {
   # "Gastrotheca gastrotheca": the genus typed twice, unless GBIF knows the name
   todo[status == "use" & grepl("^not matched", gbif_check) & tolower(genus) == sub("^\\S+ ", "", name),
        `:=`(status = "genus name repeated", species = NA_character_, gbif_check = NA_character_)]
+  # A plant written on an animal record, e.g. "Tapirira guianensis" (a tree) on a flycatcher:
+  # left out only if GBIF knows this exact species outside the animals
+  no_genus <- !has_genus & todo$status == "use" & grepl("^not matched", todo$gbif_check)
+  ask <- unique(todo$name[no_genus])
+  if (length(ask) > 0) {
+    answer <- as.data.table(suppressMessages(
+      rgbif::name_backbone_checklist(data.frame(name = ask),
+                                     checklistKey = "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c",
+                                     bucket_size = 50, sleep = 1)))
+    for (column in setdiff(c("matchType", "rank", "kingdom"), names(answer))) {
+      answer[, (column) := NA_character_]
+    }
+    not_animal <- answer[matchType %in% "EXACT" & rank %in% "SPECIES" & !is.na(kingdom) &
+                           kingdom != "Animalia", verbatim_name]
+    todo[no_genus & name %in% not_animal,
+         `:=`(status = "name of a plant or other non-animal", species = NA_character_, gbif_check = NA_character_)]
+  }
+
+  # Names GBIF does not know that may be a species already in this download:
+  #   similar_to          one letter from a known name, probably a misspelling
+  #   maybe_same_species  the epithet of a species of the same family in another genus,
+  #                       possibly that species under its older or newer name
+  todo[, `:=`(similar_to = NA_character_, maybe_same_species = NA_character_, col_check = NA_character_)]
+  col_names <- if (!is.null(known)) known[status == "Catalogue of Life lookup", .(name, species, order, class)]
+  unknown <- todo[status == "use" & grepl("^not matched", gbif_check), unique(name)]
+  if (length(unknown) > 0) {
+    gbif_names <- unique(raw$species[raw$name_source == "GBIF" & !empty(raw$species)])
+    near <- stringdist::amatch(unknown, gbif_names, method = "osa", maxDist = 1)
+    todo[data.table(name = unknown, near = gbif_names[near]), on = "name", similar_to := i.near]
+    # Epithets without their gender ending (-us, -a, -um, -is, -e)
+    stem <- function(x) sub("(us|um|a|is|e)$", "", sub("^\\S+ (\\S+).*$", "\\1", x))
+    twins <- unique(raw[name_source == "GBIF" & !empty(species) & !empty(family), .(species, family)])
+    twins[, stem := stem(species)]
+    twins <- twins[, .(twin = paste(sort(unique(species)), collapse = " | ")), by = .(family, stem)]
+    todo[, stem := stem(name)]
+    todo[twins, on = c("family", "stem"), maybe_same_species := i.twin]
+    todo[!name %in% unknown | status != "use", `:=`(similar_to = NA_character_, maybe_same_species = NA_character_)]
+    todo[, stem := NULL]
+
+    # Second synonym check: the Catalogue of Life has many names GBIF's backbone lacks. The
+    # known look-alikes are looked up too, because the known name can be the outdated one
+    # (Pristimantis megalops is now Serranobatrachus megalops). Names of one species get one
+    # name, the one already in the GBIF data, and keep all their records.
+    if (check_catalogue_of_life) {
+      look_alikes <- unlist(strsplit(c(todo$similar_to, todo$maybe_same_species), " | ", fixed = TRUE))
+      look_alikes <- unique(look_alikes[!is.na(look_alikes)])
+      col_names <- catalogue_of_life_names(c(unknown, look_alikes), col_names, verbose)
+
+      hit <- match(todo$name, col_names$name)
+      accepted <- col_names$species[hit]
+      # Only within the same order; without an order (GBIF's reptiles), the class must fit
+      col_order <- col_names$order[hit]
+      col_class <- col_names$class[hit]
+      same_group <- fifelse(!empty(todo$order), todo$order == col_order,
+                            todo$class == col_order | todo$class == col_class)
+      accepted[!(same_group %in% TRUE) | !todo$name %in% unknown | todo$status != "use"] <- NA_character_
+
+      outdated <- col_names[name %in% look_alikes & name %in% gbif_names & !is.na(species)]
+      in_data <- outdated$name[match(accepted, outdated$species)]
+      best <- fifelse(accepted %in% gbif_names, accepted, fcoalesce(in_data, accepted))
+      settled <- which(!is.na(best))
+      todo[name %in% unknown & status == "use", col_check := "not in the Catalogue of Life"]
+      todo[settled, col_check := fcase(
+        best[settled] == name, "species of its own",
+        best[settled] %in% gbif_names, "same species as a known name",
+        default = "synonym, accepted name used")]
+      todo[settled, species := best[settled]]
+    }
+
+    # A record of such a name is left out when the known species has a record with the same
+    # catalogue number, date and coordinates (blank matches blank): the same specimen under
+    # both names. If any of the three differs, it is kept. Without a catalogue number, two
+    # names in the same dataset are different specimens: an ant survey lists Pheidole urbana
+    # and Pseudomyrmex urbanus from the same traps and days.
+    flagged <- todo[!is.na(similar_to) | !is.na(maybe_same_species), .(row, similar_to, maybe_same_species)]
+    if (nrow(flagged) > 0) {
+      pairs <- flagged[, .(known = unlist(strsplit(c(similar_to, maybe_same_species), " | ", fixed = TRUE))),
+                       by = row][!is.na(known)]
+      specimen <- function(i) {
+        text <- function(column) {
+          x <- if (column %in% names(raw)) as.character(raw[[column]][i]) else rep("", length(i))
+          fcoalesce(toupper(trimws(x)), "")
+        }
+        paste(text("catalogNumber"), substr(text("eventDate"), 1, 10),
+              sprintf("%.5f", raw$decimalLatitude[i]), sprintf("%.5f", raw$decimalLongitude[i]), sep = "|")
+      }
+      known_rows <- which(raw$name_source == "GBIF" & raw$species %in% pairs$known)
+      dataset <- function(i) if ("datasetKey" %in% names(raw)) raw$datasetKey[i] else rep(NA_character_, length(i))
+      pairs[, `:=`(id = specimen(row), dataset = dataset(row))]
+      known_specimens <- unique(data.table(known = raw$species[known_rows], id = specimen(known_rows),
+                                           known_dataset = dataset(known_rows)))
+      same <- merge(pairs, known_specimens, by = c("known", "id"), allow.cartesian = TRUE, sort = FALSE)
+      same <- same[!startsWith(id, "|") | fcoalesce(dataset != known_dataset, TRUE)]
+      todo[row %in% same$row, status := "same specimen as the known species"]
+    }
+  }
 
   fill <- todo[status == "use"]
   set(raw, i = fill$row, j = "species", value = fill$species)
@@ -218,35 +352,24 @@ recover_species_names <- function(raw, list_file, verbose = TRUE) {
     message("  Species names recovered from verbatimScientificName: ", nrow(fill), " records, ",
             uniqueN(fill$species), " species (", uniqueN(fill$name[fill$gbif_check == "corrected"]),
             " names corrected at GBIF, ", uniqueN(fill$name[grepl("^not", fill$gbif_check)]),
-            " not matched); not used: ", sum(todo$status != "use"), " records")
+            " not matched); not used: ", sum(todo$status != "use"), " records, of which ",
+            sum(todo$status == "same specimen as the known species"),
+            " are specimens already present under a known name")
+    message("  Catalogue of Life: ", uniqueN(fill$name[fill$col_check %in% "same species as a known name"]),
+            " names joined to a known species, ",
+            uniqueN(fill$name[fill$col_check %in% "synonym, accepted name used"]), " replaced by the accepted name, ",
+            uniqueN(fill$name[fill$col_check %in% "species of its own"]), " confirmed as species")
   }
   listed <- todo[, .(records = .N, scientificName = scientificName[1]),
                  by = .(status = fifelse(status == "use", "used", status), name, species, gbif_check,
-                        family, order, class, phylum)]
+                        col_check, similar_to, maybe_same_species, family, order, class, phylum)]
   if (!is.null(earlier) && nrow(earlier) > 0) {
     listed <- rbind(listed, earlier[, .(status = "genus lookup", name = genus, family, order, class, phylum)],
                     fill = TRUE)
   }
-  # For checking by hand (nothing is changed): names GBIF does not know that are one letter
-  # from a species in this download are probably misspellings (similar_to), and those with
-  # the epithet of a species of the same family in another genus may be that species under
-  # its older or newer name (maybe_same_species), so it would be counted twice
-  listed[, `:=`(similar_to = NA_character_, maybe_same_species = NA_character_)]
-  unknown <- listed[grepl("^not matched", gbif_check), unique(name)]
-  if (length(unknown) > 0) {
-    gbif_names <- unique(raw$species[raw$name_source == "GBIF" & !empty(raw$species)])
-    near <- stringdist::amatch(unknown, gbif_names, method = "osa", maxDist = 1)
-    listed[data.table(name = unknown, near = gbif_names[near]), on = "name",
-           similar_to := fifelse(grepl("^not matched", gbif_check), i.near, NA_character_)]
-    # Epithets without their gender ending (-us, -a, -um, -is, -e)
-    stem <- function(x) sub("(us|um|a|is|e)$", "", sub("^\\S+ (\\S+).*$", "\\1", x))
-    twins <- unique(raw[name_source == "GBIF" & !empty(species) & !empty(family), .(species, family)])
-    twins[, stem := stem(species)]
-    twins <- twins[, .(twin = paste(sort(unique(species)), collapse = " | ")), by = .(family, stem)]
-    listed[, stem := stem(name)]
-    listed[twins, on = c("family", "stem"),
-           maybe_same_species := fifelse(grepl("^not matched", gbif_check), i.twin, NA_character_)]
-    listed[, stem := NULL]
+  if (!is.null(col_names) && nrow(col_names) > 0) {
+    listed <- rbind(listed, col_names[, .(status = "Catalogue of Life lookup", name, species, order, class)],
+                    fill = TRUE)
   }
   setorder(listed, status, name)
   fwrite(listed, list_file)
@@ -271,6 +394,8 @@ clean_gbif <- function(
     remove_extinct = TRUE,
     # species names GBIF left blank, taken from verbatimScientificName
     recover_names = TRUE,
+    # second synonym check for recovered names GBIF's backbone does not know
+    check_catalogue_of_life = TRUE,
     keep_name_columns = FALSE  # TRUE: also write scientificName and name_source
 ) {
 
@@ -371,7 +496,8 @@ clean_gbif <- function(
   }
   
   if (can_recover) {
-    raw <- recover_species_names(raw, sub("(\\.csv)?$", "_recoveredNames.csv", output_file), verbose)
+    raw <- recover_species_names(raw, sub("(\\.csv)?$", "_recoveredNames.csv", output_file), verbose,
+                                 check_catalogue_of_life)
     raw[, (setdiff(recovery_columns, columns_to_keep)) := NULL]
   }
 

@@ -111,11 +111,16 @@ gamma_treemap_organisms <- function(pub, value_col = "gamma_lower") {
 # from the Other_hymenoptera dataset if present; otherwise Hymenoptera-dataset
 # observed minus observed ants and bees (floored at 0; 0 if neither exists).
 # Returns `pub` with an "Other Hymenoptera" row added to pub$summary and
-# pub$organisms, Hymenoptera-dataset extinction / IUCN rows scaled by
-# Other Hymenoptera / Hymenoptera (`value_col`) added to pub$extinction and
-# pub$iucn, pub$hymenoptera_scale = that factor, and
-# pub$hymenoptera_from_ratios = TRUE.
+# pub$organisms, and extinction / IUCN rows for it added to pub$extinction and
+# pub$iucn. Those come from the first dataset in HYMENOPTERA_EXT_SOURCES that
+# has a `value_col` estimate and extinction results, scaled by
+# Other Hymenoptera / that dataset (`value_col`). Also sets
+# pub$hymenoptera_scale (that factor), pub$hymenoptera_source (that dataset)
+# and pub$hymenoptera_from_ratios = TRUE.
 HYMENOPTERA_OTHER <- "Other Hymenoptera"
+# Other_hymenoptera excludes ants and bees and is the one AmAni.run.R runs the
+# extinction model for; the umbrella dataset is the fallback.
+HYMENOPTERA_EXT_SOURCES <- c("Other_hymenoptera", "Hymenoptera")
 
 apply_hymenoptera_ratios <- function(pub,
                                      ratios = PUB_SETTINGS$hymenoptera_ratios,
@@ -156,25 +161,31 @@ apply_hymenoptera_ratios <- function(pub,
   row$pre_species <- if (!is.na(other_pre)) other_pre else if (is.na(pre_h)) NA_real_ else
     max(pre_h - sum(parts$pre_species, na.rm = TRUE), 0)
 
-  # Extinction and IUCN results: the Hymenoptera dataset's simulation
-  # multiplied by Other Hymenoptera / Hymenoptera (in `value_col`), the same
-  # factor used for the combined richness map. The pool size (gamma_best) is
-  # scaled by the same factor, so % lost stays the Hymenoptera dataset's.
+  # Extinction and IUCN results: the source dataset's simulation multiplied by
+  # Other Hymenoptera / source (in `value_col`). The pool size (gamma_best) is
+  # scaled by the same factor, so % lost stays the source dataset's. (The
+  # combined richness map is scaled separately, from the Hymenoptera dataset;
+  # see collect_combined_richness_cells().)
   pub$extinction <- pub$extinction[pub$extinction$organism != HYMENOPTERA_OTHER, ]
   pub$iucn <- pub$iucn[pub$iucn$organism != HYMENOPTERA_OTHER, ]
-  hym_scale <- if (nrow(hym) == 1) row[[value_col]] / hym[[value_col]] else NA_real_
+  has_ext <- \(x) !is.na(s[[value_col]][match(x, s$organism)]) &&
+    x %in% pub$extinction$organism
+  ext_src <- Filter(has_ext, HYMENOPTERA_EXT_SOURCES)[1]
+  src <- s[match(ext_src, s$organism, incomparables = NA), , drop = FALSE]
+  hym_scale <- if (is.na(ext_src)) NA_real_ else row[[value_col]] / src[[value_col]]
   if (is.na(hym_scale)) {
-    warning("No Hymenoptera ", value_col, "; Other Hymenoptera has no extinction ",
-            "or IUCN results", call. = FALSE)
+    warning("No extinction results with a ", value_col, " estimate for ",
+            paste(HYMENOPTERA_EXT_SOURCES, collapse = " or "),
+            "; Other Hymenoptera has no extinction or IUCN results", call. = FALSE)
   } else {
     if (!"gamma_best" %in% c(value_col, range_cols))
-      row$gamma_best <- hym$gamma_best * hym_scale
+      row$gamma_best <- src$gamma_best * hym_scale
     other <- function(d) dplyr::mutate(d, organism = HYMENOPTERA_OTHER,
                                        organism_dir = HYMENOPTERA_OTHER)
     if (!is.null(pub$extinction))
       pub$extinction <- dplyr::bind_rows(pub$extinction,
         pub$extinction |>
-          dplyr::filter(organism == "Hymenoptera") |>
+          dplyr::filter(organism == ext_src) |>
           dplyr::mutate(dplyr::across(dplyr::ends_with("_spp_lost"), \(x) x * hym_scale),
                         # population losses aren't scaled; blanked so they aren't misused
                         dplyr::across(dplyr::ends_with("_pop_lost"), \(x) NA_real_)) |>
@@ -182,11 +193,12 @@ apply_hymenoptera_ratios <- function(pub,
     if (!is.null(pub$iucn))
       pub$iucn <- dplyr::bind_rows(pub$iucn,
         pub$iucn |>
-          dplyr::filter(organism == "Hymenoptera") |>
+          dplyr::filter(organism == ext_src) |>
           dplyr::mutate(count = count * hym_scale) |>
           other())
   }
   pub$hymenoptera_scale <- hym_scale
+  pub$hymenoptera_source <- ext_src
 
   pub$summary <- dplyr::bind_rows(s, row)
   pub$hymenoptera_from_ratios <- TRUE

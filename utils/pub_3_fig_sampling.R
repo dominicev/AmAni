@@ -11,7 +11,7 @@
 #     fig_retained_cells_combined()  + plant completeness x richness as alpha,
 #                                    >= 95th percentile outlined with a shadow
 #     fig_retained_cells_3d()        rayshader version of the combined map
-#     label_retained_cells()         add numbered site labels to a map
+#     label_retained_cells()         number the top sites on a map + key beside it
 #     RETAINED_CELL_SITES            hand-curated site names per grid cell
 #   Retention violins (PhyloPic silhouettes)
 #     fig_sampling_retention()       % and number of records/cells/species kept
@@ -133,6 +133,9 @@ fig_retained_cells_3d <- function(retained,
                                   # labels this close (matrix px) to an earlier one stack;
                                   # wider in x because the text runs to the right
                                   label_near = c(x = 200, y = 60),
+                                  # these countries' label text runs to the left of its
+                                  # line; the two sides are stacked separately
+                                  label_left = c("Guyana", "Suriname"),
                                   label_step = 9) {    # extra lift per stacked label, in organisms
   cell_stats <- retained_cell_stats(retained, raw_completeness)
   ctx <- .map_context(cell_stats)
@@ -174,7 +177,10 @@ fig_retained_cells_3d <- function(retained,
   rayshader::render_camera(phi = phi, theta = theta, zoom = zoom)
 
   if (labels) {
-    lab <- .label_table(cell_stats, n_next)
+    # Ranked by plant completeness x richness alone, unlike the 2D map, which
+    # also multiplies by organisms retaining the cell: the same site can have a
+    # different number in each map
+    lab <- .label_table(cell_stats, n_next, rank_by = "plant_complete_richness")
     # Keep the highest-ranked cells overall, every country's top cell (these
     # can rank far lower), any extra ranks and all members of label_groups
     keep <- if (!is.null(label_top)) lab$rank <= label_top else rep(TRUE, nrow(lab))
@@ -201,6 +207,7 @@ fig_retained_cells_3d <- function(retained,
       dplyr::group_by(ent) |>
       dplyr::summarise(ax = round(mean(mx)), ay = round(mean(my)), h = max(h),
                        rank_min = min(rank),
+                       left = all(country %in% label_left),
                        ranks = paste(sort(rank), collapse = ", "),
                        name = dplyr::first(dplyr::coalesce(grp_name,
                                                            gsub("\n", " ", label))),
@@ -213,7 +220,8 @@ fig_retained_cells_3d <- function(retained,
 
     # Stack labels vertically when they sit close to an earlier (higher-ranked) one
     near <- vapply(seq_len(nrow(ents)), function(i) {
-      prev <- seq_len(i - 1)
+      prev <- which(ents$left == ents$left[i])
+      prev <- prev[prev < i]
       sum(abs(ents$ax[prev] - ents$ax[i]) < label_near[["x"]] &
             abs(ents$ay[prev] - ents$ay[i]) < label_near[["y"]])
     }, numeric(1))
@@ -223,11 +231,12 @@ fig_retained_cells_3d <- function(retained,
     for (i in seq_len(nrow(ents))) {
       # Text only (alpha = 0 hides rayshader's line, which depth-tests away
       # behind neighbouring columns); leader lines are drawn below instead
-      rayshader::render_label(height_mat, text = ents$text[i],
+      rayshader::render_label(height_mat, 
+                              text = if (ents$left[i]) paste0(ents$text[i], "  ") else paste0("  ", ents$text[i]),
                               x = ents$ax[i], y = ents$ay[i],
                               z = ents$z[i], zscale = zs, relativez = FALSE,
                               textsize = label_size, alpha = 0,
-                              freetype = FALSE, adjustvec = c(0, 0.5),
+                              freetype = FALSE, adjustvec = c(if (ents$left[i]) 1 else 0, 0.5),
                               textcolor = "black")
       members <- lab[lab$ent == ents$ent[i], ]
       ig <- rgl::par3d(ignoreExtent = TRUE)
@@ -268,13 +277,13 @@ fig_retained_cells_3d <- function(retained,
 
 # --- Site labels -------------------------------------------------------------------
 #
-# label_retained_cells() labels (a) the highest plant completeness x richness
-# cell in each country and (b) the next `n_next` highest cells overall,
-# numbered by their rank among all retained cells (1 = highest). Names come
-# from RETAINED_CELL_SITES; cells not logged there are labelled
-# "<country> (cell <id>)". Labels are wrapped to two lines and set in Arial
-# (must be installed for the PNG/screen device; save PDFs with save_pub_fig()
-# so the font is embedded).
+# label_retained_cells() numbers (a) the top-ranked cell in each country and
+# (b) the next `n_next` highest cells overall, and lists their names in a key
+# beside the map. Cells are ranked among all retained cells (1 = highest) by
+# retention_score = plant completeness x richness x number of organisms
+# retaining the cell. Names come from RETAINED_CELL_SITES; cells not logged there are listed
+# as "<country> (cell <id>)". Text is set in Arial (must be installed for the
+# PNG/screen device; save PDFs with save_pub_fig() so the font is embedded).
 #
 #   fig_retained_cells_combined(retained_cells, plant_completeness_raw) |>
 #     label_retained_cells(retained_cell_stats(retained_cells, plant_completeness_raw))
@@ -292,7 +301,9 @@ fig_retained_cells_3d <- function(retained,
 }
 
 # Cells to label: top cell per country + next n_next overall.
-select_label_cells <- function(cell_stats, n_next = 8) {
+# rank_by: the cell_stats column to rank on (the 2D and 3D maps use different ones).
+select_label_cells <- function(cell_stats, n_next = 8,
+                               rank_by = "retention_score") {
   countries <- amani_country_borders() |>
     sf::st_transform(sf::st_crs(cell_stats)) |>
     dplyr::select(country = name)
@@ -300,8 +311,8 @@ select_label_cells <- function(cell_stats, n_next = 8) {
     sf::st_join(countries)
 
   d <- pts |>
-    dplyr::filter(!is.na(plant_complete_richness)) |>
-    dplyr::mutate(rank = rank(-plant_complete_richness, ties.method = "min"),
+    dplyr::filter(!is.na(.data[[rank_by]])) |>
+    dplyr::mutate(rank = rank(-.data[[rank_by]], ties.method = "min"),
                   X = sf::st_coordinates(geometry)[, 1],
                   Y = sf::st_coordinates(geometry)[, 2]) |>
     sf::st_drop_geometry()
@@ -309,7 +320,7 @@ select_label_cells <- function(cell_stats, n_next = 8) {
   country_top <- d |>
     dplyr::filter(!is.na(country)) |>
     dplyr::group_by(country) |>
-    dplyr::slice_max(plant_complete_richness, n = 1, with_ties = FALSE) |>
+    dplyr::slice_max(.data[[rank_by]], n = 1, with_ties = FALSE) |>
     dplyr::ungroup()
   next_top <- d |>
     dplyr::filter(!grid_id %in% country_top$grid_id) |>
@@ -322,8 +333,9 @@ select_label_cells <- function(cell_stats, n_next = 8) {
 }
 
 # Cells to label with their "rank. name" text (shared by the 2D and 3D maps).
-.label_table <- function(cell_stats, n_next = 8, sites = RETAINED_CELL_SITES) {
-  select_label_cells(cell_stats, n_next) |>
+.label_table <- function(cell_stats, n_next = 8, sites = RETAINED_CELL_SITES,
+                         rank_by = "retention_score") {
+  select_label_cells(cell_stats, n_next, rank_by) |>
     dplyr::left_join(dplyr::select(sites, grid_id, site_name), by = "grid_id") |>
     dplyr::mutate(
       site_name = dplyr::coalesce(site_name,
@@ -331,20 +343,50 @@ select_label_cells <- function(cell_stats, n_next = 8) {
       label = paste0(rank, ". ", .wrap_two_lines(site_name)))
 }
 
+# Numbered map + key: `plot` is a retained-cell map, returned as a patchwork.
 label_retained_cells <- function(plot, cell_stats, n_next = 8,
                                  sites = RETAINED_CELL_SITES,
-                                 family = AMANI_FONT, size = 2.6) {
+                                 family = AMANI_FONT,
+                                 number_size = 2.6, key_size = 2.3,
+                                 key_wrap = 40,          # characters per key line
+                                 widths = c(2.15, 1)) {  # map : key
   lab <- .label_table(cell_stats, n_next, sites)
 
-  plot +
-    ggrepel::geom_label_repel(
-      data = lab, aes(X, Y, label = label), family = family, size = size,
-      lineheight = 0.9, fill = ggplot2::alpha("white", 0.85),
-      min.segment.length = 0, box.padding = 0.5, max.overlaps = Inf,
-      # extra repulsion and time: the dense Yasuni cluster otherwise leaves
-      # overlapping boxes
-      force = 3, max.time = 5, max.iter = 1e5,
-      seed = 3871, inherit.aes = FALSE)
+  # White halo instead of boxes, so the numbers hide as few cells as possible
+  map <- plot +
+    ggrepel::geom_text_repel(
+      data = lab, aes(X, Y, label = rank), family = family, fontface = "bold",
+      size = number_size, colour = "black", bg.colour = "white", bg.r = 0.18,
+      min.segment.length = 0, segment.size = 0.35,
+      box.padding = 0.35, point.padding = 0, point.size = 0.5, max.overlaps = Inf,
+      max.time = 5, max.iter = 1e5, seed = 13, inherit.aes = FALSE) +
+    labs(title = NULL, subtitle = NULL) +
+    guides(fill = guide_colourbar(theme = theme(
+      legend.key.width = grid::unit(28, "mm")))) +
+    theme(legend.position = "bottom")
+
+  # Key: one entry per site, long names wrapped; y counts text lines downwards
+  key <- lab |>
+    dplyr::mutate(name = stringr::str_wrap(site_name, key_wrap),
+                  n_lines = stringr::str_count(name, "\n") + 1,
+                  y = -(cumsum(n_lines + 0.55) - n_lines))
+  key_plot <- ggplot(key) +
+    geom_text(aes(x = 0, y = y, label = rank), hjust = 1, vjust = 1,
+              family = family, fontface = "bold", size = key_size) +
+    geom_text(aes(x = 0.04, y = y, label = name), hjust = 0, vjust = 1,
+              family = family, size = key_size, lineheight = 0.95) +
+    scale_x_continuous(limits = c(-0.09, 1), expand = c(0, 0)) +
+    scale_y_continuous(expand = expansion(add = c(1.5, 0.5))) +
+    coord_cartesian(clip = "off") +
+    labs(title = "Sites, ranked by plant completeness\nx richness x organisms retaining cell") +
+    theme_void(base_family = family) +
+    theme(plot.title = element_text(size = 7, face = "bold", hjust = 0,
+                                    margin = margin(b = 3)))
+
+  map + key_plot +
+    plot_layout(widths = widths) +
+    plot_annotation(title = plot$labels$title, subtitle = plot$labels$subtitle,
+                    theme = theme_amani_map())
 }
 
 # Parks, reserves and field stations at the highlighted grid cells.
@@ -356,7 +398,7 @@ label_retained_cells <- function(plot, cell_stats, n_next = 8,
 #
 #   set         why the cell is logged
 #                 richness_top  top plant completeness x richness cells
-#                 country_top   highest plant completeness x richness cell in a country
+#                 country_top   highest-ranked cell in a country
 #                 retained_top  most-retained cells (>= 5 organisms)
 #                 low_plant     retained by >= 3 organisms but poor plant sampling
 #   confidence  how the label was established
@@ -384,6 +426,15 @@ RETAINED_CELL_SITES <- tibble::tribble(
   15347,    "richness_top",  "Confluence of Amazon and Napo Rivers",                                  "user",
   16291,    "richness_top",  "BDFFP reserves",                                                        "user",
   14816,    "richness_top",  "Allpahuayo-Mishana National Reserve",                                   "user",
+  15763,    "richness_top",  "Reserva Florestal Adolpho Ducke, Manaus",                               "high",
+  14992,    "richness_top",  "Rio Nanay, west of Iquitos",                                            "medium",
+  19076,    "richness_top",  "Cerro de la Neblina, Rio Baria base camp",                              "high",
+  22981,    "richness_top",  "Kaieteur National Park, Kaieteur Falls",                                "high",
+  22803,    "richness_top",  "Mount Wokomung",                                                        "high",
+  7270,     "richness_top",  "Lago Sandoval / Inkaterra Guides Field Station",                        "medium",
+  15762,    "richness_top",  "Western Manaus / Taruma",                                               "medium",
+  11651,    "richness_top",  "Upper Jurua, Rio Moa / Rio Tejo",                                       "low",
+  20451,    "richness_top",  "Raudal del Guayabero / Cerro Pinturas",                                 "medium",
   # --- Top cell in each remaining country ---------------------------------------------
   8692,     "country_top",   "Riberalta",                                                             "user",
   22457,    "country_top",   "Iwokrama Forest",                                                       "user",
@@ -392,6 +443,11 @@ RETAINED_CELL_SITES <- tibble::tribble(
   19640,    "country_top",   "Waiwoi Village, Rupununi",                                              "user",
   21766,    "country_top",   "Central Suriname Nature Reserve",                                       "user",
   19077,    "country_top",   "Cerro de la Neblina",                                                   "user",
+  3062,     "country_top",   "Chapare, Villa Tunari / Miguelito road",                                "medium",
+  2720,     "country_top",   "Buena Vista, Ichilo",                                                   "high",
+  24041,    "country_top",   "Bartica / Kartabo Point",                                               "high",
+  22651,    "country_top",   "Brownsberg Nature Park",                                                "high",
+  23178,    "country_top",   "Zanderij / Colakreek",                                                  "high",
   # --- Most-retained cells ---------------------------------------------------------
   9975,     "retained_top",  "Cristalino State Park - Cristalino Jungle Lodge / RPPN",                "high",
   22489,    "retained_top",  "Kaw-Roura Marshland Reserve - Tresor Regional Nature Reserve",          "high",
@@ -402,6 +458,12 @@ RETAINED_CELL_SITES <- tibble::tribble(
   17435,    "retained_top",  "Jatun Sacha Biological Station, Napo River",                            "medium",
   17968,    "retained_top",  "Limoncocha Biological Reserve",                                         "medium",
   21959,    "retained_top",  "Nouragues Nature Reserve - Nouragues Research Station",                 "high",
+  6906,     "retained_top",  "Manu Biolodge (Villa Carmen) / Amazonia Lodge",                         "high",
+  17794,    "retained_top",  "Tiputini Biodiversity Station",                                         "high",
+  6729,     "retained_top",  "Cock-of-the-Rock Lodge / San Pedro, Manu road",                         "high",
+  20366,    "retained_top",  "Massif du Mitaraka",                                                    "high",
+  14657,    "retained_top",  "Leticia",                                                               "medium",
+  15007,    "retained_top",  "Puerto Narino / Amacayacu National Park",                               "high",
   # --- Retained but poorly sampled plants ----------------------------------------------
   21678,    "low_plant",     "Rio Guamal",                                                            "user",
   7259,     "low_plant",     "Amarakaeri Communal Reserve",                                           "user",
@@ -426,7 +488,7 @@ RETAINED_CELL_SITES <- tibble::tribble(
 # is a PhyloPic silhouette coloured by taxon group, jittered horizontally
 # within its measure; violins show the cross-organism distribution.
 fig_sampling_retention <- function(pub,
-                                   exclude = "allCombined",
+                                   exclude = PUB_SETTINGS$exclude_sampling,
                                    jitter_width = 0.5,
                                    height_pct = 7,   # silhouette size, left panel
                                    height_log = .2,   # silhouette size, right (log) panel
@@ -500,7 +562,7 @@ fig_sampling_retention <- function(pub,
 # distribution reads through it.
 fig_cell_distributions <- function(pub,
                                    cells = collect_cell_distributions(),
-                                   exclude = "allCombined",
+                                   exclude = PUB_SETTINGS$exclude_sampling,
                                    violin_width = 0.8,
                                    violin_alpha = 0.65,     # Before (front) transparency
                                    silhouette_alpha = 0.9,

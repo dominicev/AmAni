@@ -11,8 +11,8 @@
 AMANI_IUCN_EXT_COL <- "#4A0A02"
 
 # Ratio-based Hymenoptera for the Figure 3 panels (apply_hymenoptera_ratios()):
-# adds "Other Hymenoptera" with the Hymenoptera dataset's extinction and IUCN
-# results scaled to its ratio-based richness. Applied once; a pub that already
+# adds "Other Hymenoptera" with the Other_hymenoptera dataset's extinction and
+# IUCN results scaled to its ratio-based richness. Applied once; a pub that already
 # has it is returned unchanged.
 .with_hym_ratios <- function(pub, value_col = "gamma_lower",
                              hymenoptera_ratios = PUB_SETTINGS$hymenoptera_ratios) {
@@ -22,7 +22,7 @@ AMANI_IUCN_EXT_COL <- "#4A0A02"
 
 # Organisms for every Figure 3 panel: the Figure 2 set (fig_gamma_treemap();
 # Lepidoptera as moths + butterflies, ants and bees as their own datasets).
-# In ratio mode this includes "Other Hymenoptera" (Hymenoptera dataset results
+# In ratio mode this includes "Other Hymenoptera" (Other_hymenoptera results
 # scaled, see .with_hym_ratios()) and not the umbrella dataset, so nothing is
 # double counted. Without ratios the umbrella Hymenoptera dataset is added
 # instead; ants and bees are nested in it, so pooled IUCN totals count their
@@ -42,6 +42,9 @@ fig3_organisms <- function(pub, value_col = "gamma_lower",
 # is split into critically endangered (CR) and completely lost (Ext, 100%
 # range loss). Ext is the modelled species loss (pub$extinction$median_spp_lost)
 # for the same organism x model x scenario; CR = CR/EX - Ext.
+# The simulated pools are sized to the best estimate (gamma_best), so counts are
+# rescaled to sum to `value_col` (default the minimum predicted richness, as in
+# Figure 2) for each organism. Organisms' own percentages don't change.
 .iucn_pooled_counts <- function(pub, value_col = "gamma_lower", by = NULL,
                                 scenario = PUB_SETTINGS$headline$scenario) {
   pub <- .with_hym_ratios(pub, value_col)
@@ -65,6 +68,11 @@ fig3_organisms <- function(pub, value_col = "gamma_lower",
       ext = dplyr::if_else(iucn_category == "CR/EX",
                            pmin(dplyr::coalesce(ext, 0), count), 0),
       cr  = dplyr::if_else(iucn_category == "CR/EX", count - ext, 0)) |>
+    dplyr::mutate(
+      .by = dplyr::all_of(key),
+      to_gamma = pub$summary[[value_col]][match(organism, pub$summary$organism)] /
+        sum(count),
+      dplyr::across(c(count, ext, cr), \(x) x * to_gamma)) |>
     dplyr::summarise(.by = organism,
                      n_sims = dplyr::n_distinct(model, scenario),
                      NT = sum(count[iucn_category == "NT/LC"]) / n_sims,
@@ -291,9 +299,8 @@ fig_iucn_stack <- function(pub, value_col = "gamma_lower", gap = 0.04,
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(0.01)) +
     ggplot2::labs(x = NULL, y = NULL,
                   caption = paste0(
-                    "Counts are species in the simulated pools (total-model best richness estimate,\n",
-                    "surrogate + sampling extension), so they exceed the counts in (a), which apply the same\n",
-                    "% lost to the minimum and maximum richness estimates (Fig. 2).")) +
+                    "Counts apply the simulated % in each category to the minimum predicted richness (Fig. 2),\n",
+                    "as for the minimum estimate in (a).")) +
     theme_amani_pub() +
     ggplot2::theme(axis.text.y = ggplot2::element_blank(),
                    axis.ticks.y = ggplot2::element_blank(),

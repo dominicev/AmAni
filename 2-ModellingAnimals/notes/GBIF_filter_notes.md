@@ -166,7 +166,30 @@ filter applies to these records too. `scientificName` is never changed.
   Check two columns by hand: `maybe_same_species` (same epithet and family in another genus, so
   possibly one species counted twice) and `similar_to` (one letter from a known name).
   The file also saves the GBIF answers for the next run; delete it to look them up again.
+- **Second synonym check, added and tested 2026-12-27:** names the backbone does not know are
+  looked up in the Catalogue of Life (through GBIF), together with their known look-alikes, since the
+  known name can be the outdated one. Names of one species get the name already in the GBIF data and
+  keep all their records; other synonyms get the accepted name. Result in the column `col_check`.
+  In a sample of 200 look-alike names, the list settled 71 (33 the same species, 38 different).
+  Frogs: 18 names joined to a known species (mostly *Serranobatrachus* = *Pristimantis*), 2 replaced,
+  75 confirmed. Flies: 23 joined, 40 replaced, 179 confirmed, of 694 names.
+  `recovered_names_to_check.csv` was made before this check.
+  `Leps_combo_final/dataCuration.R` takes the family of recovered moth names from the list of
+  recovered names; without it they had no family and were dropped.
+- A record whose name is flagged in either column is left out when the known species already has a
+  record with the same catalogue number, date and coordinates (blank matches blank; but without
+  a catalogue number, two names in the same dataset count as different specimens). If any of the
+  three differs, it is kept, **under its recovered name**, so the two names still count as two species.
 - Butterflies also go through the butterfly spelling check (`data/butterflies/cleanGBIF_butterflies.R`).
+- A plant or fungus name on an animal record that GBIF names only to family or higher (e.g. *Tapirira
+  guianensis* on a flycatcher) is left out if GBIF knows that exact species outside the animals. Added
+  2026-12-27 after the rebuild; only flycatchers and mammals were rebuilt with it. One fungus name
+  (*Fusicladium fagi*, 4 records) stays in the Hymenoptera until the next rebuild.
+- **Which name list (2026-12-27):** rgbif 3.9.0 (on the Ubuntu since 2026-12-18) looks names up in the
+  Catalogue of Life unless told otherwise; 3.8.5 (laptop) uses the GBIF backbone. Every call now names its
+  list (`checklistKey`): the GBIF backbone for all species names, the Catalogue of Life only for the second
+  synonym check and for the bird range-map name tables, which were built with it. Before this, the butterfly
+  corrections (GBIF and curated) used Catalogue of Life names while the other groups used the backbone.
 - `01_GBIFAnalysis.R` uses `species` and drops `scientificName`: the range-filling step prefers a
   `scientificName` column and would otherwise use the uncorrected name.
 - In both `01_GBIFAnalysis.R` and the manager's combining step, a blank `species` is no longer filled
@@ -228,5 +251,6 @@ Numeric-epithet OTUs (e.g. `"Aus 12"`) are not matched by filter 3 either; filte
 | `remove_region_midpoints` | TRUE | Filter 5c; works without filter 5b |
 | `midpoint_buffer_m` | 1000 | Distance for filter 5c, in metres |
 | `recover_names` | TRUE | Fill blank `species` from `verbatimScientificName` (new names need the internet) |
+| `check_catalogue_of_life` | TRUE | Second synonym check for recovered names (not yet tested) |
 | `keep_name_columns` | FALSE | Also write `scientificName` and `name_source` to the cleaned file, for checking |
 | `centroid_buffer_m` | 1000 | Distance from a centroid (metres) within which records are removed |

@@ -26,6 +26,11 @@
 # settings (all three fit parameters, no completeness floor), both fill_plants
 # levels on the same inputs (gt_pair_samples()).
 #
+# Every panel is down-sampled to equal numbers of samples along its x axis, as in
+# step 5 (5-SensitivityTesting/scripts/utils/balanceSamples.R): the cells tests to
+# the smallest level with the same mix of bird groups, measured variables to the
+# same number in each of five equal-width bins (sparse bins keep all they have).
+#
 # Four versions: the surrogate (as step 5) and the surrogate + sampling
 # extension, each as absolute and signed proportional error
 # (estimate / truth - 1; the surrogate unfloored, as step 5's best_estimate).
@@ -33,6 +38,7 @@
 # Output (6-GroundTruthTesting/output/accuracy/):
 #   bird_sampling_effects_<dv>.png / .pdf / .svg
 #   bird_sampling_effects_stats.csv   n and test statistics of every DV x panel
+#   bird_sampling_effects_balance.csv samples per group before / after down-sampling
 #
 # Usage: after 06_analyseBirdTestAccuracy.R
 #   Rscript 6-GroundTruthTesting/scripts/07_plotSamplingEffects.R
@@ -105,12 +111,18 @@ specs <- list(
   chao1_sd      = list(dd = pd$chao1_sd, type = "num", title = "Chao1 Completeness\nVariation",
                        xlab = "S.D. of Chao1 cell completeness"))
 
+message("Balancing (samples per group):")
+specs <- balance_specs(specs, list(true_richness = list(by = "level"), true_endemism = list(by = "level"),
+                                   n_cells = list(by = "level", strata = "group")), "input_id", gt_balance_features)
+fwrite(balance_table(specs), file.path(acc_dir, "bird_sampling_effects_balance.csv"))
+
 note <- paste0("GBIF birds; truth = range maps.\n",
                "Designed characteristics use only the\n",
                "test that varied them; measured ones\n",
                "(range size of sampled species and the\n",
-               "lower section) use every main-set\n",
-               "sample. Baseline settings, both\n",
+               "lower section) use the whole main set.\n",
+               "Down-sampled to equal numbers along\n",
+               "each x axis. Baseline settings, both\n",
                "fill_plants levels on the same inputs.\n",
                "Clustering: measured spacing of the\n",
                "cells-test samples.")
@@ -135,7 +147,7 @@ plot_sampling_effects <- function(dv_name) {
               g_lim = gt_y_limits(y_all, dv$signed), signed = dv$signed)   # colour scale; y range per panel
   panels <- lapply(setNames(keys, keys), function(k) gt_make_panel(specs[[k]], k, ctx))
   g <- lapply(panels, function(pn) ggplotGrob(pn$plot))
-  g$legend_note <- arrangeGrob(gt_legend_grob(), textGrob(note, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05)),
+  g$legend_note <- arrangeGrob(gt_legend_grob(dv$signed), textGrob(note, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05)),
                                ncol = 1, heights = unit(c(1.2, 1), "null"))
   lay <- gt_layout_blocks(g, sections, dv$ylab)
   gt_save_figure(lay$fig, file.path(acc_dir, paste0("bird_sampling_effects_", dv_name)), lay$w, lay$h)
@@ -144,4 +156,4 @@ plot_sampling_effects <- function(dv_name) {
 
 stats <- rbindlist(lapply(names(gt_dv_versions), plot_sampling_effects))
 fwrite(stats, file.path(acc_dir, "bird_sampling_effects_stats.csv"))
-print(stats[, .(dv, panel, n, r2 = round(r2, 3), eta2 = round(eta2, 3), p_value = signif(p_value, 2))])
+print(stats[, .(dv, panel, fill_plants, n, r2 = round(r2, 3), eta2 = round(eta2, 3), p_value = signif(p_value, 2))])

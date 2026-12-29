@@ -618,7 +618,7 @@ run_animal_model("Mantodea", clean = FALSE, redo = FALSE,
                  useSamplingExtension=TRUE,
                  gammaErrorType = "narrow",
                  fill_animals = FALSE,
-                 fix_taxon_names = TRUE,
+                 fix_taxon_names = FALSE, # names are already fixed in the _taxaFixed file
                  simulateNCores=coresNow,
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
@@ -1077,7 +1077,8 @@ for (organism in extinction_model_organisms) {
 # =============================================================================
 # Re-run specific organisms with shape-shifting to compare against the
 # default amplitude-only scaling. These estimate meanlog and/or sdlog from
-# the animal MDD data and warp the plant range-size distribution accordingly.
+# the animal MDD data (maximum likelihood) and redraw the plant range-size
+# distribution from the shifted log-normal.
 #
 # Amplitude + location shift (range sizes shifted to match animal):
 # run_animal_model("butterflies", clean = TRUE, redo = FALSE,

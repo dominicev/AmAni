@@ -462,7 +462,8 @@ collect_plant_completeness_raw <- function(
 
 # One row per grid cell: geometry from any retaining organism plus
 # cross-organism summaries (organism count, first plant stats, summed
-# animal richness across retaining organisms) and raw plant completeness.
+# animal richness across retaining organisms), raw plant completeness and the
+# site-label ranking score (retention_score).
 retained_cell_stats <- function(cells,
                                 raw_completeness = collect_plant_completeness_raw()) {
   stats <- cells |>
@@ -479,5 +480,8 @@ retained_cell_stats <- function(cells,
     ungroup() |>
     select(grid_id) |>
     left_join(stats, by = "grid_id") |>
-    left_join(raw_completeness, by = "grid_id")
+    left_join(raw_completeness, by = "grid_id") |>
+    # Ranks the site labels: plant completeness x richness x organisms
+    # retaining the cell
+    mutate(retention_score = plant_complete_richness * n_retained)
 }

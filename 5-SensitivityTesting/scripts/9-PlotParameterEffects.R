@@ -4,8 +4,8 @@
 # (results/p_new_param_plots/Combined figure2.v1.21Aug26.png) for the
 # 2026-12-18 simulation round. Same panels and style (green = accurate to red =
 # inaccurate gradient, boxes with dashed median and thick mean, linear fit for
-# continuous variables, grey = underestimate, white = overestimate), with a
-# semi-transparent white grid drawn over the gradient so values can be read off.
+# continuous variables), with a semi-transparent white grid drawn over the
+# gradient so values can be read off.
 #
 # Two versions of the figure, both on the PROPORTIONAL error of the SURROGATE
 # estimate (the sampling extension is not shown):
@@ -18,15 +18,18 @@
 # pair_samples() keeps only samples run at BOTH fill_plants levels (and, for
 # categorical settings, at every level of the setting), so each treatment level
 # holds the same samples under both fill_plants values. Circles = fill_plants
-# FALSE, triangles = TRUE. The completeness sweep was run with fill_plants =
+# FALSE, triangles = TRUE. Point colour: on the absolute error, grey =
+# underestimate, white = overestimate; on the signed error, where the axis already
+# shows the direction, fill_plants again (white = FALSE, black = TRUE).
+# Every panel holds two models, one per fill_plants level: white line = FALSE,
+# black line = TRUE, each with its own statistics (utils/fillTrends.R). The completeness sweep was run with fill_plants =
 # FALSE only (AmAni.testParamsSim.R), so those two panels hold FALSE only.
 #
-# Panels (2 x 4):
+# Panels (2 x 3, legend and caption below):
 #   Row 1, AmAni run settings:
 #   * Animal & plant range filling (the four fill_plants x fill_animals
 #     combinations). The separate animal-filling and plant-filling panels of the
 #     earlier version are dropped: both are contained in this panel.
-#   * Log-normal fit parameters (which parameters were fitted).
 #   * Filtering by animal completeness / number of cells filtered: Chao1 floors
 #     (0.3, 0.5, 0.7, 0.9) applied to cells with enough records (completeness
 #     sweep of AmAni.testParamsSim.R).
@@ -36,7 +39,11 @@
 #     estimable).
 #   * Shift in the range-size mean: animal - plant meanlog (dashed line at 0).
 #   * Ratio of the range-size S.D.: animal / plant sdlog (dashed line at 1).
-#   * Legend and caption.
+# The "Model Fitting Parameters" panel of earlier versions was dropped
+# (2026-12-27): fit_params only reshapes the range-size distribution and cannot
+# change the surrogate richness, so its boxes were identical by construction. What
+# fit_params does change, the reconstructed range sizes, is checked in the
+# range-size accuracy figure (last section of this script).
 # Sampling evenness and Chao1 site completeness, in the earlier version of this
 # figure, are in 8-PlotSignificantEffects.R (same data).
 # Every panel holds the OTHER settings at their baseline (balance_focal():
@@ -44,6 +51,11 @@
 # Filtering by plant completeness is not shown: it was dropped from the tests
 # (2026-12-17) because it cannot change the estimate, and no other run_animal_model
 # setting was tested in this round (AmAni.testParamsSim.R, sim_setting_axes).
+#
+# Every panel is down-sampled to equal numbers along its x axis
+# (utils/balanceSamples.R, as in 8-PlotSignificantEffects.R): categories to the
+# smallest one, the completeness floors to the samples that have a result at every
+# floor, measured variables to the same number in each of five equal-width bins.
 #
 # Two sample sets, each drawn as its own figure (sample_sets below):
 #   main           every simulation test EXCEPT the organism-like samples
@@ -54,6 +66,13 @@
 #   sim_parameter_effects_organism_like_<dv>.png / .pdf / .svg   organism-like set
 #     (<dv> = abs_prop_error or signed_prop_error)
 #   sim_parameter_effects_stats.csv   n and test statistics of every set x DV x panel
+#   sim_parameter_effects_balance.csv  runs / samples per group before and after
+#                                     down-sampling
+#   rangeSize_accuracy_byFauna.png / .pdf / .svg           reconstructed vs true range
+#   rangeSize_accuracy_controlledFauna.png / .pdf / .svg   sizes (varied truths; baseline truth)
+#   rangeSize_accuracy_stats.csv   medians per truth type x setting x descriptor
+#   rangeSize_accuracy_data.csv    one row per run
+#   sim_truth_range_sizes.csv           true range-size frequencies (cache)
 #
 # Usage (from the project root, after 5-IDParamSens.2.R):
 #   Rscript 5-SensitivityTesting/scripts/9-PlotParameterEffects.R
@@ -72,6 +91,8 @@ if (exists(".amani_wd")) setwd(.amani_wd) else if (!file.exists("AmAni.manager.R
     dirname(rstudioapi::getSourceEditorContext()$path)
   setwd(file.path(here, "..", ".."))
 }
+source("./5-SensitivityTesting/scripts/utils/balanceSamples.R")
+source("./5-SensitivityTesting/scripts/utils/fillTrends.R")
 res_dir <- "./5-SensitivityTesting/results"
 out_dir <- file.path(res_dir, "p_significant_effects")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
@@ -165,14 +186,7 @@ bg_layer <- function(y_lim, signed, n = 400) {
   annotation_raster(matrix(adjustcolor(col, alpha.f = 0.5), ncol = 1),
                     xmin = -Inf, xmax = Inf, ymin = y_lim[1], ymax = y_lim[2], interpolate = TRUE)
 }
-dir_fill <- scale_fill_manual(values = c(under = "grey45", over = "white"),
-                              labels = c(under = "Under-estimated gamma richness",
-                                         over = "Over-estimated gamma richness"),
-                              name = NULL, drop = FALSE)
-fp_shape <- scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 24),
-                               labels = c("FALSE" = "Plant ranges not filled",
-                                          "TRUE" = "Plant ranges filled"),
-                               name = NULL, drop = FALSE)
+# Points, trend lines and statistics per fill_plants level: utils/fillTrends.R
 panel_theme <- theme_minimal(base_size = 11) +
   theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 14, lineheight = 0.9),
         axis.title.x = element_text(size = 12), axis.title.y = element_blank(),
@@ -231,25 +245,18 @@ panel_base <- function(ctx, x_breaks = NULL) {
 #' @param ctx List with dv, y_lim and signed (one DV version).
 #' @return list(plot, stats).
 box_panel <- function(dd, title, xlab, key, ctx) {
-  a   <- anova(lm(y ~ x, data = dd))
-  eta <- a[["Sum Sq"]][1] / sum(a[["Sum Sq"]])
-  st  <- data.table(dv = ctx$dv, panel = key, type = "anova", n = nrow(dd),
-                    fill_plants = paste(sort(unique(dd$fp_run)), collapse = "+"), eta2 = eta,
-                    F_value = a[["F value"]][1], p_value = a[["Pr(>F)"]][1],
-                    slope = NA_real_, r2 = NA_real_)
-  lab <- sprintf("eta2 = %.3f,  p = %s  |  n = %d", eta, format.pval(a[["Pr(>F)"]][1], digits = 2), nrow(dd))
+  fs <- fill_stats(dd, "cat", ctx$dv, key)
+  dd <- copy(dd)[, `:=`(y_plot = y, x = droplevels(x))]
+  pf <- point_fill(ctx$signed)
   p <- ggplot(dd, aes(x, y)) + panel_base(ctx) +
-    geom_boxplot(fill = "white", colour = "grey20", outlier.shape = NA, width = 0.6, fatten = 0) +
-    stat_summary(fun = median, geom = "crossbar", width = 0.6, linetype = "dashed", linewidth = 0.6, fatten = 1) +
-    stat_summary(fun = mean, geom = "crossbar", width = 0.3, linewidth = 1.1, fatten = 1) +
-    geom_jitter(aes(fill = direction, shape = fp_run), colour = "grey15", width = 0.15, height = 0,
-                size = 1.4, alpha = 0.7) +
+    box_layers(dd, pf, size = 1.4, alpha = 0.7) +
+    scale_x_continuous(breaks = seq_len(nlevels(dd$x)), labels = levels(dd$x)) +
     annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
-             fill = adjustcolor("white", 0.6), label = lab) +
-    dir_fill + fp_shape + scale_y_continuous(breaks = inner_breaks(ctx$y_lim)) +
+             fill = adjustcolor("white", 0.6), label = fs$label, lineheight = 1) +
+    pf$scales + fp_shape + scale_y_continuous(breaks = inner_breaks(ctx$y_lim)) +
     coord_cartesian(ylim = ctx$y_lim, expand = FALSE, xlim = c(0.4, nlevels(dd$x) + 0.6)) +
     labs(title = title, x = xlab) + panel_theme
-  list(plot = p, stats = st)
+  list(plot = p, stats = fs$stats)
 }
 
 #' Scatter panel for a continuous variable (bivariate linear fit in the label)
@@ -260,28 +267,24 @@ box_panel <- function(dd, title, xlab, key, ctx) {
 #' @return list(plot, stats).
 lm_panel <- function(dd, title, xlab, key, ctx, x_ref = NULL) {
   dd <- dd[!is.na(x)]
-  sm <- summary(lm(y ~ x, data = dd))
-  st <- data.table(dv = ctx$dv, panel = key, type = "lm", n = nrow(dd),
-                   fill_plants = paste(sort(unique(dd$fp_run)), collapse = "+"), eta2 = sm$r.squared,
-                   F_value = sm$fstatistic[1], p_value = coef(sm)[2, 4],
-                   slope = coef(sm)[2, 1], r2 = sm$r.squared)
-  lab <- sprintf("slope = %s,  R2 = %.3f,  p = %s  |  n = %d", signif(coef(sm)[2, 1], 3), sm$r.squared,
-                 format.pval(coef(sm)[2, 4], digits = 2), nrow(dd))
+  fs <- fill_stats(dd, "num", ctx$dv, key)
+  tr <- trend_layers(dd)
   x_rng <- range(c(dd$x, x_ref))                                # keep the reference line in view
   x_lim <- x_rng + c(-1, 1) * 0.04 * diff(x_rng)
   x_br  <- inner_breaks(x_lim)
+  pf <- point_fill(ctx$signed)
   p <- ggplot(dd, aes(x, y)) + panel_base(ctx, x_br)
   if (!is.null(x_ref)) p <- p + geom_vline(xintercept = x_ref, linetype = "dashed", colour = "grey20", linewidth = 0.5)
   p <- p +
-    geom_smooth(method = "lm", formula = y ~ x, colour = "black", fill = "grey40", alpha = 0.35, linewidth = 0.7) +
-    geom_point(aes(fill = direction, shape = fp_run), colour = "grey15", size = 1.6, alpha = 0.8) +
+    tr$band + geom_point(aes(fill = .data[[pf$var]], shape = fp_run, colour = fp_run), size = 1.6, stroke = 0.4,
+                         alpha = 0.8) + tr$line +
     annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
-             fill = adjustcolor("white", 0.6), label = lab) +
-    dir_fill + fp_shape + scale_y_continuous(breaks = inner_breaks(ctx$y_lim)) +
+             fill = adjustcolor("white", 0.6), label = fs$label, lineheight = 1) +
+    pf$scales + fp_shape + scale_y_continuous(breaks = inner_breaks(ctx$y_lim)) +
     scale_x_continuous(breaks = x_br) +
     coord_cartesian(ylim = ctx$y_lim, expand = FALSE, xlim = x_lim) +
     labs(title = title, x = xlab) + panel_theme
-  list(plot = p, stats = st)
+  list(plot = p, stats = fs$stats)
 }
 
 # ── Sample sets ─────────────────────────────────────────────────────────────────
@@ -291,19 +294,19 @@ lm_panel <- function(dd, title, xlab, key, ctx, x_ref = NULL) {
 org_groups <- c("roach", "beetle", "butterfly")
 sample_sets <- list(
   main          = list(rows = !d_all$organism_group %in% org_groups, file_tag = "",
-                       caption = "All simulation tests except\nthe organism-like samples"),
+                       caption = "All simulation tests except\nthe organism-like samples, down-sampled to equal numbers along each x axis"),
   organism_like = list(rows = d_all$organism_group %in% org_groups, file_tag = "organism_like_",
-                       caption = "Organism-like samples only\n(roach-, beetle- and butterfly-like)"))
+                       caption = "Organism-like samples only\n(roach-, beetle- and butterfly-like), down-sampled to equal numbers along each x axis"))
 
 #' Panel data of one sample set (identical for both DV versions)
 #'
-#' Run settings: range filling, fit parameters and the completeness sweep.
+#' Run settings: range filling and the completeness sweep.
 #' Fit outcome: how the animal range-size log-normal moved away from the plant
 #' prior, measured on the baseline-setting runs (both fill_plants levels).
 #'
 #' @param set_name Name in sample_sets.
 #' @param verbose Logical. Default TRUE.
-#' @return Named list of panel data.tables (fi, fit, floor, nfilt, stage, dml, rsd).
+#' @return Named list of panel data.tables (fi, floor, nfilt, stage, dml, rsd).
 build_panel_data <- function(set_name, verbose = TRUE) {
   set <- sample_sets[[set_name]]
   d_set <- d_all[set$rows]
@@ -313,14 +316,9 @@ build_panel_data <- function(set_name, verbose = TRUE) {
   d_fi[, x := factor(paste(fill_plants, fill_animals),
                      levels = c("FALSE FALSE", "FALSE TRUE", "TRUE FALSE", "TRUE TRUE"),
                      labels = c("None", "Animals", "Plants", "Animals\n& Plants"))]
-  d_fit <- balance_focal(d_set, c("fit_params", "fill_plants"), verbose)
-  d_fit[, x := factor(fit_params,
-                      levels = c("amplitude", "amplitude, meanlog", "amplitude, meanlog, sdlog", "amplitude, sdlog"),
-                      labels = c("Amplitude", "Amplitude,\nmean", "Amplitude,\nmean, S.D.", "Amplitude,\nS.D."))]
   # Baseline settings, both fill_plants levels, paired by sample
   d_base_fp <- pair_samples(balance_focal(d_set, "fill_plants", verbose)[, x := input_file], verbose = verbose)
-  list(fi    = pair_samples(d_fi, by_x = TRUE, verbose),
-       fit   = pair_samples(d_fit, by_x = TRUE, verbose),
+  pd <- list(fi = pair_samples(d_fi, by_x = TRUE, verbose),
        floor = copy(d_sweep)[, x := completeness_floor],
        nfilt = copy(d_sweep)[, x := n_cells_filtered],
        stage = copy(d_base_fp)[, x := factor(fifelse(grepl("^active", delta_meanlog_status),
@@ -328,13 +326,75 @@ build_panel_data <- function(set_name, verbose = TRUE) {
                                              levels = c("Fitted", "Plant value\n(not estimable)"))],
        dml   = copy(d_base_fp)[, x := delta_meanlog],
        rsd   = copy(d_base_fp)[, x := ratio_sdlog])
+  # Equal numbers along the x axis; features = sample characteristics, not the error
+  features <- c("n_grid_cells", "trueSpeciesRichness", "prop_species", "evenness_num", "log_records",
+                "log_range", "chao2_completeness", "comp_mean", "comp_sd")
+  rules <- list(fi = list(by = "level", strata = "input_file"), floor = list(by = "level", strata = "input_file"),
+                stage = list(by = "level"))
+  specs <- lapply(pd, function(dd) list(type = "num", dd = copy(dd)[, `:=`(
+    evenness_num = as.numeric(sampling_evenness), log_records = log(total_observations),
+    log_range = log(sample_mean_range_size))]))
+  specs <- balance_specs(specs, rules, "input_file", features, verbose)
+  out <- lapply(specs, `[[`, "dd")
+  setattr(out, "balance", cbind(sample_set = set_name, balance_table(specs)))
+  out
+}
+
+# ── Figure assembly (shared by both figures) ────────────────────────────────────
+legend_h <- 1                                                    # height of the legend strip (inches)
+
+#' Legend and caption strip drawn below the panels
+#'
+#' @param leg_plot ggplot from fill_legend_plot().
+#' @param caption Character. Text below the legend.
+#' @return A grob.
+legend_strip <- function(leg_plot, caption) {
+  leg_plot <- leg_plot +
+    theme_void() + theme(legend.position = "bottom", legend.direction = "horizontal", legend.box = "horizontal",
+                         legend.key.width = unit(1.3, "cm"), legend.text = element_text(face = "bold", size = 11, margin = margin(l = 4, r = 12)))
+  leg_gt <- ggplotGrob(leg_plot)                               # the guide grob itself, so it centres in its slot
+  leg_i  <- which(grepl("guide-box", leg_gt$layout$name) &
+                    !vapply(leg_gt$grobs, inherits, logical(1), "zeroGrob"))[1]
+  foot <- textGrob(caption, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05))
+  arrangeGrob(leg_gt$grobs[[leg_i]], foot, ncol = 1, heights = unit(c(1.4, 1), "null"))
+}
+
+#' One figure row: header, y label on the left, then the panels
+#'
+#' @param grobs List of panel grobs.
+#' @param row_head,ylab Character. Row header and y-axis label.
+#' @return A grob.
+panel_row <- function(grobs, row_head, ylab) {
+  ylab_grob <- textGrob(ylab, rot = 90, gp = gpar(fontsize = 15))
+  arrangeGrob(textGrob(row_head, gp = gpar(fontsize = 15, fontface = "bold", col = "grey20")),
+              arrangeGrob(grobs = c(list(ylab_grob), grobs), nrow = 1,
+                          widths = unit.c(unit(1, "cm"), rep(unit(1, "null"), length(grobs)))),
+              ncol = 1, heights = unit.c(unit(0.8, "cm"), unit(1, "null")))
+}
+
+#' Save a figure as png, pdf and svg in out_dir
+#'
+#' @param fig Grob to draw.
+#' @param stem File name without extension.
+#' @param w,h Width and height in inches.
+#' @param verbose Logical. Default TRUE.
+save_figure <- function(fig, stem, w, h, verbose = TRUE) {
+  for (ext in c("png", "pdf", "svg")) {
+    f <- file.path(out_dir, paste0(stem, ".", ext))
+    switch(ext,
+           png = png(f, width = w, height = h, units = "in", res = 150),
+           pdf = cairo_pdf(f, width = w, height = h),
+           svg = svglite::svglite(f, width = w, height = h))
+    grid.newpage(); grid.draw(fig); invisible(dev.off())
+  }
+  if (verbose) message("  wrote ", file.path(out_dir, paste0(stem, ".png / .pdf / .svg")))
 }
 
 #' Build, draw and save one version of the figure
 #'
-#' Layout (2 x 4): row 1 = AmAni run settings (range filling, fit parameters,
-#' completeness floor, cells filtered); row 2 = fitted range-size distribution
-#' (meanlog fitted or plant value, meanlog shift, sdlog ratio) and the legend.
+#' Layout (2 x 3): row 1 = AmAni run settings (range filling, completeness floor,
+#' cells filtered); row 2 = fitted range-size distribution (meanlog fitted or
+#' plant value, meanlog shift, sdlog ratio). Legend and caption below.
 #'
 #' @param dv_name Name in dv_versions ("abs_prop_error" or "signed_prop_error").
 #' @param set_name Name in sample_sets.
@@ -351,64 +411,154 @@ plot_parameter_effects <- function(dv_name, set_name, pd, verbose = TRUE) {
   y_all <- unlist(lapply(pd, `[[`, dv_spec$col))
   y_lim <- if (dv_spec$signed) {
     span <- diff(range(y_all))
-    c(min(y_all) - 0.04 * span, max(y_all) + 0.15 * span)
-  } else c(0, max(y_all) * 1.12)
+    c(min(y_all) - 0.04 * span, max(y_all) + 0.2 * span)
+  } else c(0, max(y_all) * 1.18)
   ctx <- list(dv = dv_name, y_lim = y_lim, signed = dv_spec$signed)
 
   panels <- list(
     box_panel(set_y(pd$fi),    "Animal & Plant\nRange Filling", "Range filling combinations", "fill_interaction", ctx),
-    box_panel(set_y(pd$fit),   "Model Fitting\nParameters", "Log-normal fit parameters", "fit_params", ctx),
     lm_panel(set_y(pd$floor),  "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor", ctx),
     lm_panel(set_y(pd$nfilt),  "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered", ctx),
     box_panel(set_y(pd$stage), "Animal Range-size\nMean Fitted", "Animal meanlog", "fit_stage", ctx),
     lm_panel(set_y(pd$dml),    "Shift in\nRange-size Mean", "Animal - plant meanlog", "delta_meanlog", ctx, x_ref = 0),
     lm_panel(set_y(pd$rsd),    "Ratio of\nRange-size S.D.", "Animal / plant sdlog", "ratio_sdlog", ctx, x_ref = 1))
 
-  # ── Legend + caption (last slot of row 2) ──
-  leg_dat <- data.frame(x = 1:2, y = 1, direction = factor(c("under", "over"), levels = c("under", "over")),
-                        fp_run = c("FALSE", "TRUE"))
-  leg_plot <- ggplot(leg_dat, aes(x, y, fill = direction, shape = fp_run)) +
-    geom_point(size = 5, stroke = 1.2) + dir_fill + fp_shape +
-    guides(fill  = guide_legend(order = 1, override.aes = list(shape = 21, size = 5)),
-           shape = guide_legend(order = 2, override.aes = list(fill = "grey70", size = 4))) +
-    theme_void() + theme(legend.position = "bottom", legend.direction = "vertical", legend.box = "vertical",
-                         legend.text = element_text(face = "bold", size = 11))
-  leg_gt <- ggplotGrob(leg_plot)                               # the guide grob itself, so it centres in its slot
-  leg_i  <- which(grepl("guide-box", leg_gt$layout$name) &
-                    !vapply(leg_gt$grobs, inherits, logical(1), "zeroGrob"))[1]
-  foot <- textGrob(set$caption, gp = gpar(fontsize = 10, col = "grey30", lineheight = 1.05))
-  slot <- arrangeGrob(leg_gt$grobs[[leg_i]], foot, ncol = 1, heights = unit(c(1.4, 1), "null"))
+  # ── Legend + caption (strip below the panels) ──
+  leg_plot <- fill_legend_plot(dv_spec$signed)
+  slot <- legend_strip(leg_plot, gsub("\n", " ", set$caption, fixed = TRUE))
 
-  # ── Assemble: row header, then four panels with the y label on the left ──
-  grobs <- c(lapply(panels, function(pn) ggplotGrob(pn$plot)), list(slot))
-  head_gp <- gpar(fontsize = 15, fontface = "bold", col = "grey20")
+  # ── Assemble: row header, then three panels with the y label on the left ──
+  grobs <- lapply(panels, function(pn) ggplotGrob(pn$plot))
   row_heads <- c("AmAni run settings", "Fitted range-size distribution (baseline settings)")
-  row_grobs <- lapply(1:2, function(k) {
-    ylab <- textGrob(dv_spec$ylab, rot = 90, gp = gpar(fontsize = 15))
-    arrangeGrob(textGrob(row_heads[k], gp = head_gp),
-                arrangeGrob(grobs = c(list(ylab), grobs[(4 * k - 3):(4 * k)]), nrow = 1,
-                            widths = unit.c(unit(1, "cm"), rep(unit(1, "null"), 4))),
-                ncol = 1, heights = unit.c(unit(0.8, "cm"), unit(1, "null")))
-  })
-  fig <- arrangeGrob(grobs = row_grobs, ncol = 1)
+  row_grobs <- lapply(1:2, function(k) panel_row(grobs[(3 * k - 2):(3 * k)], row_heads[k], dv_spec$ylab))
+  fig <- arrangeGrob(grobs = c(row_grobs, list(slot)), ncol = 1,
+                     heights = unit.c(unit(c(1, 1), "null"), unit(legend_h, "in")))
 
-  w <- 1 / 2.54 + 4 * 4.2; h <- 2 * (4.3 + 0.8 / 2.54)
-  stem <- paste0("sim_parameter_effects_", set$file_tag, dv_name)
-  for (ext in c("png", "pdf", "svg")) {
-    f <- file.path(out_dir, paste0(stem, ".", ext))
-    switch(ext,
-           png = png(f, width = w, height = h, units = "in", res = 150),
-           pdf = cairo_pdf(f, width = w, height = h),
-           svg = svglite::svglite(f, width = w, height = h))
-    grid.newpage(); grid.draw(fig); invisible(dev.off())
-  }
-  if (verbose) message("  wrote ", file.path(out_dir, paste0(stem, ".png / .pdf / .svg")))
+  save_figure(fig, paste0("sim_parameter_effects_", set$file_tag, dv_name),
+              w = 1 / 2.54 + 3 * 4.2, h = 2 * (4.3 + 0.8 / 2.54) + legend_h, verbose = verbose)
   cbind(sample_set = set_name, rbindlist(lapply(panels, `[[`, "stats")))
 }
 
-stats <- rbindlist(lapply(names(sample_sets), function(set_name) {
-  pd <- build_panel_data(set_name)
-  rbindlist(lapply(names(dv_versions), plot_parameter_effects, set_name = set_name, pd = pd))
-}))
+panel_sets <- lapply(setNames(names(sample_sets), names(sample_sets)), build_panel_data)
+fwrite(rbindlist(lapply(panel_sets, attr, "balance")), file.path(out_dir, "sim_parameter_effects_balance.csv"))
+stats <- rbindlist(lapply(names(sample_sets), function(set_name)
+  rbindlist(lapply(names(dv_versions), plot_parameter_effects, set_name = set_name, pd = panel_sets[[set_name]]))))
 fwrite(stats, file.path(out_dir, "sim_parameter_effects_stats.csv"))
-print(stats[, .(sample_set, dv, panel, n, eta2 = round(eta2, 3), p_value = signif(p_value, 2))])
+print(stats[, .(sample_set, dv, panel, fill_plants, n, eta2 = round(eta2, 3), p_value = signif(p_value, 2))])
+
+# ══ Accuracy of the reconstructed range sizes ═══════════════════════════════════
+# What fit_params actually changes: the Amazon-wide range-size distribution given
+# to the modelled animals (and from there the extinction projections). For every
+# run that distribution is rebuilt and compared with the true range sizes of the
+# organism the sample was drawn from: mean, spread, skewness, narrow-ranged and
+# widespread species, and the whole distribution. Reconstruction, descriptors and
+# panels are in utils/rangeSizeAccuracy.R (shared with the bird figure,
+# 6-GroundTruthTesting/scripts/10_plotRangeSizeAccuracy.R). No model reruns.
+#
+# Two figures:
+#   rangeSize_accuracy_byFauna           truths varying in endemism or richness
+#   rangeSize_accuracy_controlledFauna   baseline truth. It was itself simulated from
+#     the unfilled plant range sizes with fit_params = amplitude, so with unfilled
+#     plants "None (plant shape)" is near-exact there by construction.
+# The other truths are resampled from the baseline truth, so every true range is on
+# the unfilled scale: compare settings WITHIN a fill_plants level, not filled
+# against unfilled. Both sample sets are pooled.
+
+source("./5-SensitivityTesting/scripts/utils/rangeSizeAccuracy.R")
+truth_dir       <- "./5-SensitivityTesting/output/trueDatasets"
+baseline_truth  <- "./5-SensitivityTesting/data/simFromPlant/simulatedOccurencesForAnimal.rds"
+truth_freq_file <- file.path(out_dir, "sim_truth_range_sizes.csv")
+
+#' True range-size frequencies of the truth organisms
+#'
+#' Counted once per truth file and kept in truth_freq_file (truth files carry a
+#' timestamp in their name, so a new truth set is a new entry).
+#'
+#' @param truth_names Character. "baseline" or truth file names without .RData.
+#' @param verbose Logical. Default TRUE.
+#' @return data.table: truth, num_grid_cells, n (species of that range size).
+get_truth_range_sizes <- function(truth_names, verbose = TRUE) {
+  truth_freq <- if (file.exists(truth_freq_file)) fread(truth_freq_file) else NULL
+  for (tn in setdiff(truth_names, truth_freq$truth)) {
+    if (verbose) message("  counting true range sizes: ", tn)
+    if (tn == "baseline") {
+      truth_data <- readRDS(baseline_truth)
+    } else {
+      truth_env  <- new.env()
+      truth_obj  <- load(file.path(truth_dir, paste0(tn, ".RData")), envir = truth_env)
+      truth_data <- get(truth_obj[1], envir = truth_env)
+    }
+    species_col <- if ("species" %in% names(truth_data)) "species" else "scientificName"
+    pairs  <- unique(data.table(species = as.character(truth_data[[species_col]]), grid_id = truth_data$grid_id))
+    ranges <- pairs[, .(num_grid_cells = .N), by = species]
+    truth_freq <- rbind(truth_freq, ranges[, .(truth = tn, n = .N), by = num_grid_cells][
+      order(num_grid_cells), .(truth, num_grid_cells, n)])
+    fwrite(truth_freq, truth_freq_file)
+  }
+  truth_freq[truth %in% truth_names]
+}
+
+#' Truth organism each run was sampled from
+#'
+#' Same rule as truth_set_stamp() in AmAni.testParamsSim.R: KEEP EQUAL. Scenarios
+#' named "<Endemism|Richness>.<level>-..." use the newest truth file of that
+#' level written at or before the sample; all others use the baseline truth.
+#'
+#' @param scenario,input_file Columns of the results table.
+#' @return Character vector: "baseline" or a truth file name without .RData.
+find_truth_name <- function(scenario, input_file) {
+  truth_files  <- sub("\\.RData$", "", list.files(truth_dir, pattern = "\\.sample_[0-9_]+\\.RData$"))
+  truth_stamps <- sub("^.*\\.sample_", "", truth_files)
+  sample_stamp <- sub("^.*\\.sample_([0-9]{8}_[0-9]{6})\\.RData$", "\\1", input_file)
+  out <- rep("baseline", length(scenario))
+  for (i in grep("^(Endemism|Richness)\\.", scenario)) {
+    parts <- strsplit(sub("-.*$", "", scenario[i]), ".", fixed = TRUE)[[1]]
+    ok <- startsWith(truth_files, paste0(parts[2], ".", parts[1], ".sample_")) & truth_stamps <= sample_stamp[i]
+    out[i] <- if (any(ok)) truth_files[ok][which.max(rank(truth_stamps[ok]))] else NA_character_
+  }
+  out
+}
+
+#' Range-size accuracy of every run of the fit_params axis
+#'
+#' @param verbose Logical. Default TRUE.
+#' @return list from add_range_accuracy(); runs also hold truth and truth_type.
+build_range_data <- function(verbose = TRUE) {
+  dd <- balance_focal(d_all, c("fit_params", "fill_plants"), verbose)
+  dd[, x := fit_params]
+  dd <- pair_samples(dd, by_x = TRUE, verbose)
+  dd[, truth := find_truth_name(scenario, input_file)]
+  if (anyNA(dd$truth)) {
+    warning(sum(is.na(dd$truth)), " runs dropped: truth dataset not found.", call. = FALSE)
+    dd <- dd[!is.na(truth)]
+  }
+  dd[, truth_type := fifelse(truth == "baseline", "baseline", sub("\\..*$", "", scenario))]
+  truth_freq <- get_truth_range_sizes(unique(dd$truth), verbose)
+  truth_list <- lapply(split(truth_freq, by = "truth"), function(d) list(x = d$num_grid_cells, n = d$n))
+  plant_list <- lapply(c("FALSE" = "FALSE", "TRUE" = "TRUE"), load_plant_ranges, results_file = file.path(res_dir, "p_df_analysis.csv"))
+  add_range_accuracy(dd[, .(input_file, scenario, truth, truth_type, fit_params, fill_plants, delta_meanlog, ratio_sdlog)],
+                     truth_list, plant_list, verbose)
+}
+
+message("== range-size accuracy ==")
+range_acc <- build_range_data()
+range_versions <- list(
+  list(stem = "rangeSize_accuracy_byFauna", types = c("Endemism", "Richness"),
+       note = "Simulated samples of truths varying in endemism\nor richness. All true ranges are on the unfilled\nscale: compare settings within a fill level, not\nfilled against unfilled."),
+  list(stem = "rangeSize_accuracy_controlledFauna", types = "baseline",
+       ref_label = "Reference:\nexact by\nconstruction",
+       note = "Simulated samples of the baseline truth, which was\nsimulated from unfilled plant ranges with their shape\nunchanged: that combination is a reference, not a test."))
+for (rv in range_versions) {
+  keep <- range_acc$runs$truth_type %in% rv$types
+  acc  <- list(runs = range_acc$runs[keep], profile = range_acc$profile[keep, , drop = FALSE])
+  rf   <- range_figure(acc, paste0("n = ", uniqueN(acc$runs$input_file), " samples, each run with every setting.\n", rv$note), rv$ref_label)
+  save_figure(rf$fig, rv$stem, w = rf$w, h = rf$h)
+}
+
+range_stats <- rbind(summarise_range_accuracy(copy(range_acc$runs)[truth_type != "baseline"][, truth_type := "Endemism + Richness"],
+                                              c("truth_type", "fill_plants", "fit_params")),
+                     summarise_range_accuracy(range_acc$runs, c("truth_type", "fill_plants", "fit_params")))
+fwrite(range_stats, file.path(out_dir, "rangeSize_accuracy_stats.csv"))
+fwrite(range_acc$runs, file.path(out_dir, "rangeSize_accuracy_data.csv"))
+print(dcast(range_stats, truth_type + fill_plants + fit_params ~ factor(measure, levels = names(range_measures)),
+            value.var = "median")[, lapply(.SD, function(v) if (is.numeric(v)) round(v, 2) else v)])
