@@ -51,7 +51,7 @@ summarize_organism <- function(organism, output_dir = NULL) {
     line <- grep(pattern, lines, value = TRUE, ignore.case = TRUE)
     if (length(line) == 0) return(NA_real_)
     raw <- sub(".*:\\s*", "", line[1])
-    m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*", raw))
+    m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*([eE][-+]?[0-9]+)?", raw))
     if (length(m) == 0) return(NA_real_)
     as.numeric(m)
   }

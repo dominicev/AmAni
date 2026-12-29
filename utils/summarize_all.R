@@ -111,7 +111,7 @@ gamma_summary <- map_dfr(gamma_organisms, function(org) {
     line <- grep(pattern, lines, value = TRUE, ignore.case = TRUE)
     if (length(line) == 0) return(NA_real_)
     raw <- sub(".*:\\s*", "", line[1])
-    m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*", raw))
+    m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*([eE][-+]?[0-9]+)?", raw))
     if (length(m) == 0) return(NA_real_)
     as.numeric(m)
   }
@@ -160,7 +160,7 @@ gamma_summary <- map_dfr(gamma_organisms, function(org) {
       l <- grep("^\\s*Total species:", txt, value = TRUE)
       if (!length(l)) return(NA_real_)
       raw <- sub(".*:\\s*", "", l[1])
-      m <- regmatches(raw, regexpr("[0-9]+\\.?[0-9]*", raw))
+      m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*([eE][-+]?[0-9]+)?", raw))
       if (!length(m)) NA_real_ else as.numeric(m)
     }
     observed_total <- grab_species(ds)
@@ -794,7 +794,7 @@ extract_val <- function(lines, pattern, as_type = "numeric") {
   raw <- trimws(raw)
   if (as_type == "numeric") {
     # Pull first number (possibly with decimal)
-    m <- regmatches(raw, regexpr("[0-9]+\\.?[0-9]*", raw))
+    m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*([eE][-+]?[0-9]+)?", raw))
     if (length(m) == 0) return(NA_real_)
     return(as.numeric(m))
   }

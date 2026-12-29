@@ -56,7 +56,7 @@ ORGANISM_GROUPS <- list(
   if (length(line) == 0) return(NA)
   raw <- trimws(sub(".*:\\s*", "", line[1]))
   if (as_type == "numeric") {
-    m <- regmatches(raw, regexpr("[0-9]+\\.?[0-9]*", raw))
+    m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*([eE][-+]?[0-9]+)?", raw))
     if (length(m) == 0) return(NA_real_)
     as.numeric(m)
   } else {
@@ -103,7 +103,7 @@ scrape_dataset_summary_stats <- function(ds_lines) {
     l <- grep(pattern, block, value = TRUE)
     if (length(l) == 0) return(NA_real_)
     raw <- sub(".*:\\s*", "", l[1])
-    m <- regmatches(raw, regexpr("[0-9]+\\.?[0-9]*", raw))
+    m <- regmatches(raw, regexpr("-?[0-9]+\\.?[0-9]*([eE][-+]?[0-9]+)?", raw))
     if (length(m) == 0) NA_real_ else as.numeric(m)
   }
 
