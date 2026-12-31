@@ -9,7 +9,7 @@
 #   Retained-cell maps
 #     fig_retained_cells()           cells coloured by organisms retaining them
 #     fig_retained_cells_combined()  + plant completeness x richness as alpha,
-#                                    >= 95th percentile outlined with a shadow
+#                                    numbered sites outlined with a shadow
 #     fig_retained_cells_3d()        rayshader version of the combined map
 #     label_retained_cells()         number the top sites on a map + key beside it
 #     RETAINED_CELL_SITES            hand-curated site names per grid cell
@@ -47,21 +47,23 @@ fig_retained_cells <- function(retained,
 
 # Combined per-cell map: fill colour = number of organisms retaining the
 # cell, fill transparency = RAW plant completeness x richness (floor 20%,
-# log10 scale since the product spans orders of magnitude), and cells at or
-# above the 95th percentile of that product get a thicker outline in the same
-# colour as their fill.
+# log10 scale since the product spans orders of magnitude). The cells that
+# label_retained_cells() numbers get a thicker outline in the same colour as
+# their fill: both take them from select_label_cells(), so the outlined and the
+# numbered cells are the same as long as `n_next` is the same.
 # (Raw, not the values stored in the cell-filter reports: those are computed
 # from the filled plant data and completeness is 1 in every cell — see the
 # note in 02_animalAnalysis.R.)
 fig_retained_cells_combined <- function(retained,
-                                        raw_completeness = collect_plant_completeness_raw()) {
+                                        raw_completeness = collect_plant_completeness_raw(),
+                                        n_next = 8) {
   cell_stats <- retained_cell_stats(retained, raw_completeness)
-  q95 <- quantile(cell_stats$plant_complete_richness, 0.95, na.rm = TRUE)
   ctx <- .map_context(cell_stats)
 
   # Drop shadow for the highlighted cells: the same polygons nudged slightly
   # down-right (a fraction of one cell) and filled with translucent grey.
-  hi_cells <- filter(cell_stats, plant_complete_richness >= q95)
+  hi_cells <- filter(cell_stats,
+                     grid_id %in% select_label_cells(cell_stats, n_next)$grid_id)
   cell_bbox <- st_bbox(cell_stats[1, ])
   shadow <- hi_cells
   # sf's affine translation drops the CRS, so re-attach it
@@ -92,10 +94,12 @@ fig_retained_cells_combined <- function(retained,
     .coord_map(ctx) +
     labs(title = "Retained cells across organisms",
          subtitle = paste0("Colour = organisms retaining cell; transparency = plant ",
-                           "completeness x richness (log10, floor 20%); >= 95th percentile (",
-                           round(q95), ") outlined; n = ",
+                           "completeness x richness (log10, floor 20%); n = ",
                            n_distinct(retained$organism), " organisms, ",
-                           nrow(cell_stats), " cells")) +
+                           nrow(cell_stats), " cells\n",
+                           "Outlined = top cell of each country and next ", n_next,
+                           " overall, by plant completeness x richness x organisms ",
+                           "retaining cell")) +
     theme_amani_map()
 }
 
