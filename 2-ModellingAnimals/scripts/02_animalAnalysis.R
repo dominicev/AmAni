@@ -140,7 +140,7 @@ if (exists(".amani_filter_summary", envir = .GlobalEnv)) {
     " Dataset Summary (no cell filtering applied)\n",
     " Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "\n",
     "=======================================================\n\n",
-    "  Filter applied:   NO (min_occurrences = 0 or filtering disabled)\n\n",
+    "  Filter applied:   NO (animalFilterType = 'NONE', min_occurrences = 0 or filtering disabled)\n\n",
     "--- Dataset counts ---\n",
     "  Grid cells:       ", n_cells_raw, "\n",
     "  Total records:    ", n_records_raw, "\n",
@@ -347,16 +347,20 @@ compute_plant_richness <- function(
   cache_file_Filled <- paste0(dirname(getwd()), "/1-FilteringPlantData/output/filled_plant_rich_cache.rds")
   # Richness differs between filled and unfilled plant data, so key the cache by type.
   cache_file <- if (isTRUE(fill_plants)) cache_file_Filled else cache_file
+  # A cache older than the plant data it summarises (Stages 0-1 rerun since, e.g. after a new GBIF download) is rebuilt.
+  plant_source <- paste0(dirname(getwd()), "/1-FilteringPlantData/output/", if (isTRUE(fill_plants)) "species_c4_filt_interpolated.rds" else "species_counts4_filtered.rds")
+  plant_cache_outdated <- file.exists(cache_file) && file.exists(plant_source) && file.mtime(cache_file) < file.mtime(plant_source)
+  if (plant_cache_outdated) message("plant_richness cache is older than the plant data: recomputing.")
   
   # 1. Check in-memory cache (fastest)
-  if (exists("plant_richness", envir = .GlobalEnv) && !redoeverything &&
+  if (exists("plant_richness", envir = .GlobalEnv) && !redoeverything && !plant_cache_outdated &&
       identical(get0(".plant_richness_fill_state", envir = .GlobalEnv, ifnotfound = NA), isTRUE(fill_plants))) {
     message("plant_richness already exists in memory (matching fill_plants=", isTRUE(fill_plants), ") — reusing.")
     return(get("plant_richness", envir = .GlobalEnv))
   }
 
   # 2. Check on-disk cache
-  if (file.exists(cache_file) && !redoeverything) {
+  if (file.exists(cache_file) && !redoeverything && !plant_cache_outdated) {
     message("Loading plant_richness from cache: ", cache_file)
     plant_richness <- readRDS(cache_file)
     assign(".plant_richness_fill_state", isTRUE(fill_plants), envir = .GlobalEnv)

@@ -682,11 +682,24 @@ fig_extinction_sensitivity <- function(pub, value_col = "gamma_lower",
 # Figure 3 composite: a (species lost) | b (sensitivity) over c (IUCN rings)
 fig_extinction <- function(pub, value_col = "gamma_lower") {
   pub <- .with_hym_ratios(pub, value_col)
-  # Panel a is itself two plots; wrap_elements() makes it one tagged unit
-  a <- patchwork::wrap_elements(full = fig_species_lost(pub, value_col))
-  b <- fig_extinction_sensitivity(pub, value_col, y_labels = FALSE)
-  c <- fig_iucn_rings(pub, value_col)
-  ((a | b) / c) +
-    patchwork::plot_layout(heights = c(1, 1.3)) +
-    patchwork::plot_annotation(tag_levels = "a")
+  # Panel a is two plots. They go into the layout separately, not wrapped as one
+  # unit, so that their rows line up with panel b, which has no organism names.
+  a <- fig_species_lost(pub, value_col)
+  legends <- ggplot2::theme(
+    legend.position = "bottom", legend.box = "vertical", legend.box.just = "left",
+    legend.margin = ggplot2::margin(0, 0, 0, 0), legend.spacing.y = grid::unit(0.5, "mm"))
+  # Fewer axis labels: the panels are narrow and neighbouring labels would touch
+  # and the part labels need room above the first row
+  room <- function(left = 1, right = 1)
+    ggplot2::theme(plot.margin = ggplot2::margin(3.5, right, 1, left, "mm"))
+  a1 <- a[[1]] + legends + ggplot2::labs(tag = "a") + theme_pub_tag() + room(right = 3) +
+    ggplot2::scale_x_log10(breaks = 10^(0:4), labels = c("1", "10", "100", "1,000", "10,000"))
+  a2 <- a[[2]] + ggplot2::labs(x = "% of simulated pool") + room() +
+    ggplot2::scale_x_continuous(breaks = 0:10,
+                                labels = scales::label_percent(scale = 1, accuracy = 1))
+  b <- fig_extinction_sensitivity(pub, value_col, y_labels = FALSE) + legends +
+    ggplot2::labs(tag = "b") + theme_pub_tag() + room(left = 3)
+  c <- tag_panel(fig_iucn_rings(pub, value_col), "c")
+  top <- patchwork::wrap_plots(a1, a2, b, nrow = 1, widths = c(1, 0.8, 2))
+  patchwork::wrap_plots(top, c, ncol = 1, heights = c(1, 1.45))
 }

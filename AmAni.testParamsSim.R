@@ -1522,6 +1522,186 @@ for (fn in sens_idx) {
 }
 
 
+# =============================================================================
+# Controlled test: sampling unevenness x completeness floor (evennessFloor)
+# -----------------------------------------------------------------------------
+# The sweep above applies the floors to samples made for other tests, which
+# differ in cell number, fauna, clustering and mean completeness as well as in
+# unevenness. Here only two things vary:
+#   unevenness   even / low / veryLow, at the SAME mean target completeness
+#                (samples: 2-SimBaselSampleScenarios.R, section 11; 4 replicates)
+#   floor        unfiltered, or Chao1 completeness >= 0.3 / 0.5 / 0.7 / 0.9
+# Each filtered run has a control with the SAME NUMBER of cells kept at random, so
+# the gain from keeping better-sampled cells can be told from the cost of having
+# fewer cells. Everything else is at the baseline: plants and animals not filled,
+# all three parameters fitted, no sampling extension.
+#
+# The filter is sweep_keep_cells(), as in the sweep: the floor plus at least
+# sweep_min_records records per cell. The record minimum is applied in filtered
+# runs only, so "filtered" means both rules together; unfiltered runs keep every
+# cell, and the controls draw from every cell.
+#
+# Results go to their own table (evenness_floor_file), NOT to
+# p_comparison_results.csv, so they do not enter the training data of the sampling
+# extension model. Finished runs are skipped, so the block can be run again.
+# =============================================================================
+sim_run_evenness_floor <- TRUE        # FALSE = skip these runs
+evenness_floor_file    <- "./5-SensitivityTesting/results/p_evenness_floor_results.csv"
+
+#' Runs of the evenness x floor test for one sample
+#'
+#' The control cells are drawn with a seed made from the sample's own seed and the
+#' floor, so the same cells are found again when the results are collected.
+#'
+#' @param sc_cells Output of sweep_cell_completeness().
+#' @param sample_seed Integer. Seed the sample was drawn with (its summary CSV).
+#' @param floors Numeric. Chao1 completeness floors.
+#' @return List of runs: treatment ("unfiltered", "floor" or "random"),
+#'   completeness_floor (NA if unfiltered), tag (folder ending) and keep_cells.
+evenness_floor_runs <- function(sc_cells, sample_seed, floors = completeness_floors) {
+  stopifnot(identical(attr(sc_cells, "completeness_source"), "chao1"), !is.na(sample_seed))
+  runs <- list(list(treatment = "unfiltered", completeness_floor = NA_real_, tag = "all",
+                    keep_cells = sc_cells$grid_id))
+  for (floor_c in floors) {
+    keep_cells <- sweep_keep_cells(sc_cells, floor_c)
+    set.seed(as.integer(sample_seed) * 10L + as.integer(round(floor_c * 10)))
+    random_cells <- sc_cells$grid_id[sample.int(nrow(sc_cells), length(keep_cells))]
+    floor_digits <- sub("\\.", "", format(floor_c, nsmall = 1))
+    runs <- c(runs, list(
+      list(treatment = "floor",  completeness_floor = floor_c, tag = paste0("e", floor_digits), keep_cells = keep_cells),
+      list(treatment = "random", completeness_floor = floor_c, tag = paste0("r", floor_digits), keep_cells = random_cells)))
+  }
+  runs
+}
+
+#' Run the evenness x floor test for one sample and return its results
+#'
+#' @param sample_file Path of an evennessFloor sample .RData file.
+#' @param true_total Number of species in the baseline truth.
+#' @param run_models Logical. FALSE = only collect runs that already exist.
+#' @param verbose Logical. Default TRUE.
+#' @return data.frame, one row per run, including those without a result
+#'   (status "no cells left" or "no gamma report").
+run_evenness_floor_sample <- function(sample_file, true_total, run_models = TRUE, verbose = TRUE) {
+  sample_info <- prepare_sim_sample(sample_file)
+  design      <- read_sample_design(sample_file)$design
+  sc_cells    <- sweep_cell_completeness(sample_info$df, true_richness, "chao1", verbose = verbose)
+  runs        <- evenness_floor_runs(sc_cells, design$seed)
+
+  rows <- lapply(runs, function(run) {
+    folder_name <- paste0(sample_info$base_folder, "_", run$tag)
+    n_kept      <- length(run$keep_cells)
+    status      <- if (n_kept == 0L) "no cells left" else "no gamma report"
+    if (n_kept > 0L) {
+      target_dir <- file.path(animal.dir, folder_name)
+      full_path  <- file.path(target_dir, paste0(folder_name, "_Data.csv"))
+      n_rows     <- sweep_expected_rows(sample_info$df, run$keep_cells)
+      if (run_models && !file.exists(full_path)) {
+        if (!dir.exists(target_dir)) dir.create(target_dir, recursive = TRUE)
+        export_run <- sample_info$export_all[sample_info$export_all$grid_id %in% run$keep_cells,
+                                             setdiff(names(sample_info$export_all), "grid_id")]
+        stopifnot(nrow(export_run) == n_rows)
+        write.csv(export_run, full_path, row.names = FALSE)
+      }
+      if (!file.exists(full_path)) {
+        status <- "not run"
+      } else if (!sweep_input_is_current(full_path, n_rows, folder_name)) {
+        status <- "input made under other settings"
+      } else {
+        if (run_models && !sim_run_done(folder_name, suffix = "")) {
+          tryCatch(
+            run_animal_model(folder_name,
+                             data_file = sub("^.*?data/", "data/", full_path),
+                             clean = FALSE,
+                             redo = FALSE,
+                             # Cells were filtered above: the model's own filters stay off
+                             min_occurrences = 1,
+                             min_completeness = 0,
+                             min_richness = 1,
+                             estimateBounds = FALSE,
+                             simulate_ranges = FALSE,
+                             skipRawEndemism = TRUE,
+                             customOutputFolderPrefix = sim_output_prefix,
+                             disable_outlier_filter = TRUE,
+                             useSamplingExtension = FALSE, countOnly = sim_count_only,
+                             fill_plants = FALSE,
+                             fill_animals = FALSE,
+                             fit_params = c("amplitude", "meanlog", "sdlog"),
+                             filter_plant_completeness = NULL),
+            error = function(e) message("Error in ", folder_name, ": ", conditionMessage(e)))
+        }
+        if (sim_run_done(folder_name, suffix = "")) status <- "ok"
+      }
+    }
+    gamma <- if (status == "ok") {
+      extract_gamma_file(paste0(sim_output_root, folder_name, "/animal_model/"), verbose = FALSE)
+    } else {
+      NULL
+    }
+    get_gamma <- function(col, default) if (is.null(gamma) || is.null(gamma[[col]])) default else gamma[[col]]
+    kept     <- sc_cells$grid_id %in% run$keep_cells
+    estimate <- as.numeric(get_gamma("best_estimate", NA_real_))
+    data.frame(
+      input_file         = basename(sample_file),
+      replicate          = (design$seed - 4318L) %/% 100000L + 1L,    # sim_seed_base_for() of script 2
+      sampling_evenness  = as.character(design$sampling_evenness),
+      prop_species       = design$prop_species,
+      treatment          = run$treatment,
+      completeness_floor = run$completeness_floor,
+      min_records        = if (run$treatment == "floor") sweep_min_records else NA_real_,
+      status             = status,
+      n_cells_before     = nrow(sc_cells),
+      n_cells_after      = n_kept,
+      # Sample before filtering
+      comp_mean_true     = mean(sc_cells$completeness_true),
+      comp_sd_true       = sd(sc_cells$completeness_true),
+      comp_mean_chao1    = mean(sc_cells$completeness_chao1, na.rm = TRUE),
+      comp_sd_chao1      = sd(sc_cells$completeness_chao1, na.rm = TRUE),
+      # Cells the run kept
+      kept_comp_mean_true = if (n_kept > 0L) mean(sc_cells$completeness_true[kept]) else NA_real_,
+      n_species_kept     = length(unique(sample_info$df$species[sample_info$df$grid_id %in% run$keep_cells])),
+      best_estimate      = estimate,
+      true_richness      = true_total,
+      signed_prop_error  = estimate / true_total - 1,
+      abs_prop_error     = abs(estimate / true_total - 1),
+      delta_meanlog      = as.numeric(get_gamma("delta_meanlog", NA_real_)),
+      ratio_sdlog        = as.numeric(get_gamma("ratio_sdlog", NA_real_)),
+      run_folder         = folder_name,
+      stringsAsFactors   = FALSE)
+  })
+  do.call(rbind, rows)
+}
+
+#' Run the whole evenness x floor test and write its table
+#'
+#' @param sample_files Paths of the evennessFloor samples.
+#' @param out_file CSV to write (rewritten after every sample, so an interrupted
+#'   batch keeps what it has). NULL = do not write.
+#' @param run_models Logical. FALSE = only collect runs that already exist.
+#' @return data.frame of run_evenness_floor_sample() rows; NULL without samples.
+run_evenness_floor_test <- function(sample_files = list_sim_sample_files(pattern = "_evennessFloor\\.sample_"),
+                                    out_file = evenness_floor_file, run_models = TRUE) {
+  if (length(sample_files) == 0) {
+    message("evennessFloor test: no samples in ", data.dir,
+            ". Draw them with section 11 of 2-SimBaselSampleScenarios.R.")
+    return(invisible(NULL))
+  }
+  true_total <- extract_gamma_file("./5-SensitivityTesting/data/simFromPlant")$best_estimate
+  results <- NULL
+  for (sample_file in sample_files) {
+    message("== evennessFloor test: ", basename(sample_file), " ==")
+    results <- rbind(results, run_evenness_floor_sample(sample_file, true_total, run_models))
+    if (!is.null(out_file)) write.csv(results, out_file, row.names = FALSE)
+  }
+  message("evennessFloor test: ", sum(results$status == "ok"), " of ", nrow(results), " runs have a result",
+          if (!is.null(out_file)) paste0("; written to ", out_file))
+  print(table(results$status, paste(results$treatment, results$completeness_floor)))
+  results
+}
+
+if (sim_run_evenness_floor) evenness_floor_results <- run_evenness_floor_test()
+
+
 ###COMBINE ALL RESULTS TOGETHER#####
 fn<-3
 source("AmAni.manager.R")

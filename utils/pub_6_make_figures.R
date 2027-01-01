@@ -2,7 +2,8 @@
 #
 #   make_publication_figures()   collect data once, draw every publication
 #                                figure and write PDF (+ PNG preview) to
-#                                <output_dir>/<results_dir>/
+#                                <output_dir>/<results_dir>/. The composite
+#                                Figures 1 and 3 are also written as SVG
 #
 # Each figure is drawn inside tryCatch so one failure (e.g. no network for a
 # PhyloPic, rgl unavailable for the 3D map) doesn't stop the rest; failures
@@ -23,11 +24,12 @@ make_publication_figures <- function(include = PUB_SETTINGS$include,
   pub <- collect_pub_data(include = include, group = group, output_dir = output_dir)
 
   results <- list()
-  build <- function(name, fig, expr, height = NULL, width = w) {
+  build <- function(name, fig, expr, height = NULL, width = w, svg = FALSE) {
     if (!fig %in% figures) return(invisible())
     message("Drawing ", name, " ...")
     res <- tryCatch({
-      save_pub_fig(force(expr), name, dir = dir, width = width, height = height)
+      save_pub_fig(force(expr), name, dir = dir, width = width, height = height,
+                   svg = svg)
       "ok"
     }, error = function(e) paste("FAILED:", conditionMessage(e)))
     if (res != "ok") warning(name, ": ", res, call. = FALSE)
@@ -39,6 +41,7 @@ make_publication_figures <- function(include = PUB_SETTINGS$include,
     retained <- collect_retained_cells(output_dir)
     raw_comp <- collect_plant_completeness_raw()
     stats <- retained_cell_stats(retained, raw_comp)
+    cell_dists <- collect_cell_distributions(output_dir)
     build("fig1_retained_cells_by_organism", "fig1",
           fig_retained_cells(retained, raw_comp), height = 120)
     build("fig1_retained_cells_combined", "fig1",
@@ -47,7 +50,8 @@ make_publication_figures <- function(include = PUB_SETTINGS$include,
           label_retained_cells(fig_retained_cells_combined(retained, raw_comp), stats),
           height = 110)
     build("fig1_sampling_retention", "fig1", fig_sampling_retention(pub), height = 100)
-    build("fig1_cell_distributions", "fig1", fig_cell_distributions(pub), height = 110)
+    build("fig1_cell_distributions", "fig1", fig_cell_distributions(pub, cells = cell_dists),
+          height = 110)
     if (include_3d) res <- tryCatch({
       fig_retained_cells_3d(retained, raw_comp,
                             file = file.path(dir, "fig1_retained_cells_3d.png"),
@@ -58,6 +62,12 @@ make_publication_figures <- function(include = PUB_SETTINGS$include,
       if (res != "ok") warning("fig1_retained_cells_3d: ", res, call. = FALSE)
       results[["fig1_retained_cells_3d"]] <- res
     }
+    # Composite Figure 1 (a-d); needs the 3D map
+    if (include_3d)
+      build("fig1_sampling", "fig1",
+            fig_sampling_composite(pub, retained, raw_comp, cells = cell_dists),
+            height = 235, svg = TRUE)
+    else results[["fig1_sampling"]] <- "skipped (include_3d = FALSE)"
   }
 
   # --- Figure 2: gamma richness -------------------------------------------------
@@ -70,7 +80,9 @@ make_publication_figures <- function(include = PUB_SETTINGS$include,
         height = 0.8 * w)
 
   # --- Figure 3: extinction and IUCN ----------------------------------------------
-  build("fig3_extinction", "fig3", fig_extinction(pub, value_col), height = 225)
+  # Composite Figure 3 (a-c)
+  build("fig3_extinction", "fig3", fig_extinction(pub, value_col), height = 225,
+        svg = TRUE)
   build("fig3a_species_lost", "fig3", fig_species_lost(pub, value_col), height = 90)
   build("fig3b_extinction_sensitivity", "fig3",
         fig_extinction_sensitivity(pub, value_col), height = 90)

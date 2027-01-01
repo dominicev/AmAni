@@ -83,11 +83,12 @@
   #' @param replicate Integer replicate number.
   #' @param output_folder Folder the samples are written to.
   #' @param ignore_pattern Set-level summary files to leave out (the sets of
-  #'   3-SimBioSampleScenarios.R use other seed bases).
+  #'   3-SimBioSampleScenarios.R use other seed bases; evennessFloor, section 11,
+  #'   has its own check).
   #' @return Number of samples found, with attribute "files" naming the summary
   #'   files that hold them.
   sim_replicate_n_drawn <- function(replicate, output_folder,
-                                    ignore_pattern = "^vari(Endem|Rich)Sampling") {
+                                    ignore_pattern = "^(vari(Endem|Rich)Sampling|evennessFloor)") {
     seed_lo <- sim_seed_base_for(replicate)
     seed_hi <- seed_lo + 99999L
     # (no trailing slash: list.files() can return nothing for "folder/" on Windows)
@@ -948,6 +949,87 @@ results <- output_sample_results(
 
 message("===== Replicate ", sim_replicate, " done =====")
 }  # end for (sim_replicate in sim_replicates)
+
+
+##Sampling scenarios 11: sampling unevenness for the completeness-filter test (evennessFloor)#######
+# Controlled samples for the test "does a Chao1 completeness floor help when cells
+# are sampled unevenly?" (evenness x floor block of AmAni.testParamsSim.R). Only
+# the unevenness differs between the three designs: same truth, 1000 random cells,
+# and the same MEAN target completeness.
+#
+# The settings are those of section 6 (even, low, veryLow). There, with
+# prop_species = 1, they also change the mean target completeness (1, 0.75, 0.55),
+# which mixes unevenness with incompleteness. sample_Sites() draws each cell's
+# target from
+#   even     prop_species in every cell             mean = prop_species
+#   low      runif(prop_species / 2,  prop_species) mean = 0.75 * prop_species
+#   veryLow  runif(prop_species / 10, prop_species) mean = 0.55 * prop_species
+# so prop_species = mean target / (1, 0.75, 0.55) gives all three the same mean:
+#   even 0.50 everywhere; low 0.33-0.67; veryLow 0.09-0.91.
+# Each sample draws its own random cells.
+#
+# Outside the replicate loop above, with its own "already drawn" check, because
+# that loop skips replicates whose sections 1-10 exist. Set name "evennessFloor"
+# does not match sim_test_pattern of AmAni.testParamsSim.R, so these samples stay
+# out of the parameter grid and of the training table of the extension model.
+evenness_floor_mean_target <- 0.5
+evenness_floor_n_sites     <- 1000
+evenness_floor_design <- data.frame(
+  scenario     = c("even", "low", "veryLow"),
+  mean_of_prop = c(1, 0.75, 0.55),        # mean target completeness / prop_species
+  stringsAsFactors = FALSE)
+evenness_floor_design$prop_species <- evenness_floor_mean_target / evenness_floor_design$mean_of_prop
+stopifnot(all(evenness_floor_design$prop_species <= 1))
+print(evenness_floor_design)
+
+#' How many evennessFloor samples of a replicate are already in the output folder?
+#'
+#' @param replicate Integer replicate number.
+#' @param output_folder Folder the samples are written to.
+#' @return Number of samples whose recorded seed is one of section 11 of this replicate.
+evenness_floor_n_drawn <- function(replicate, output_folder) {
+  seed_lo <- sim_seed_base_for(replicate) + 11000L
+  summary_files <- list.files(sub("[/\\\\]+$", "", output_folder), full.names = TRUE,
+                              pattern = "^evennessFloor\\.summary_[0-9]{8}_[0-9]{6}\\.csv$")
+  sum(vapply(summary_files, function(f) {
+    seeds <- utils::read.csv(f, stringsAsFactors = FALSE)$seed
+    sum(seeds > seed_lo & seeds < seed_lo + 1000L, na.rm = TRUE)
+  }, numeric(1)))
+}
+
+for (sim_replicate in sim_replicates) {
+  n_already_drawn <- evenness_floor_n_drawn(sim_replicate, output_folder)
+  if (n_already_drawn > 0 && !sim_redraw_existing) {
+    message("evennessFloor, replicate ", sim_replicate, ": ", n_already_drawn, " of ",
+            nrow(evenness_floor_design), " samples already in ", output_folder, " - skipping it.")
+    next
+  }
+  start_seed_section(11, base = sim_seed_base_for(sim_replicate))
+  sampling_results <- list()
+  for (i in seq_len(nrow(evenness_floor_design))) {
+    sampling_results[[evenness_floor_design$scenario[i]]] <- sample_Sites(
+      true_animal_occ_data,
+      prop_species = evenness_floor_design$prop_species[i],
+      prop_sites = 1,
+      n_sites = evenness_floor_n_sites,
+      endemicity_sites = NULL,
+      richness_sites = NULL,
+      clustering = NULL,
+      animal_occ_Samples = sampleGBIF_animal_occ_data, seed = next_sim_seed(), abundance_col = sim_abundance_col,
+      sampling_evenness = evenness_floor_design$scenario[i]
+    )
+  }
+  Sys.sleep(1.1)   # file names carry a timestamp to the second
+  results <- output_sample_results(
+    sampling_results = sampling_results,
+    scenario_levels  = evenness_floor_design$scenario,
+    sampling_levels  = evenness_floor_design$scenario,
+    true_occ_data    = true_animal_occ_data,
+    output_folder    = output_folder,
+    output_prefix    = "evennessFloor",
+    plot             = FALSE)
+  message("===== evennessFloor, replicate ", sim_replicate, " done =====")
+}
 
 message("Sample generation finished. Replicates requested: ", paste(sim_replicates, collapse = ", "),
         ". Samples now in ", output_folder, " per replicate: ",

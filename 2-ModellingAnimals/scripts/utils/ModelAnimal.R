@@ -113,6 +113,9 @@ modelAnimal<-function(
   #   "balanced"    (default) Track A + Track B, with 30-cell safety guard.
   #   "strict"      Track A only (no super-diverse rescue), 30-cell guard.
   #   "extraStrict" Track A only, AND the 30-cell minimum is ignored.
+  #   "NONE"        No cell filtering (the manager sets min_occurrences = 0).
+  #                 With completenessStandIn = TRUE, sites without abundance
+  #                 data are still flagged for the sampling extension model.
   # ─────────────────────────────────────────────────────────────────────
   run_filter <- if (exists(".amani_min_occurrences", envir = .GlobalEnv)) {
     # "auto" or a positive number both trigger filtering
@@ -339,6 +342,34 @@ modelAnimal<-function(
       message("    Grid cells: ", n_before, " -> ", length(keep_cells))
     }
     message("    Records: ", nrow(animal_grid))
+  } else if (identical(get0(".amani_animalFilterType", envir = .GlobalEnv, ifnotfound = "balanced"), "NONE") &&
+             isTRUE(get0(".amani_completenessStandIn", envir = .GlobalEnv, ifnotfound = FALSE)) &&
+             exists("animal_grid", envir = .GlobalEnv)) {
+    # animalFilterType = "NONE": no cell is filtered and no completeness value is
+    # replaced, but curated sites without abundance data are still flagged so the
+    # sampling extension model leaves them out of its completeness predictors
+    # (SimulateScaledRichness.R). Same estimator as that step uses.
+    .flag_method <- get0(".amani_completenessMethod", envir = .GlobalEnv, ifnotfound = "Chao1")
+    if (length(.flag_method) != 1 || !.flag_method %in% c("Chao1", "ACE", "Coverage")) .flag_method <- "Chao1"
+    .flag_stats <- compute_cell_stats(animal_grid, method = .flag_method, verbose = FALSE)$cell_stats
+    # Messages and warnings of apply_completeness_standin() describe replaced
+    # values, which do not apply here.
+    .flagged <- suppressWarnings(suppressMessages(
+      apply_completeness_standin(animal_grid, .flag_stats)$standins
+    ))
+    if (is.null(.flagged)) {
+      message("  animalFilterType = 'NONE': no sites flagged as lacking abundance data ",
+              "(none found, or fewer than 3 sites with abundance data to compare with).")
+    } else {
+      .amani_standin_cells <<- .flagged$grid_id
+      utils::write.csv(.flagged[, c("grid_id", "n_species", "repeat_share", "own_completeness")],
+                       row.names = FALSE,
+                       file = file.path(.amani_output_dir, paste0("checklist_sites_flagged_",
+                                        format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")))
+      message("  animalFilterType = 'NONE': ", nrow(.flagged), " site(s) without abundance data are kept ",
+              "but left out of the extension model's completeness predictors.")
+    }
+    rm(.flag_method, .flag_stats, .flagged)
   }
 
   if(exists("scaled_results", envir = .GlobalEnv) && !redoeverything){

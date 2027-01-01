@@ -36,8 +36,14 @@ grid_sf<-species_counts
 # entirely — all occurrences of that species are dropped, even if individual
 # records lacked the tag. A whitelist protects native species sometimes
 # recorded in cultivation contexts.
-introduced_cache <- "output/introduced_species.rds"
-gbif_zip <- paste0(dirname(dataDir), "/data/0017480-250310093411724.zip")
+gbif_download <- "0030582-261214114630708"
+# Same download as curatingRawPlantData.R (keep the two in step)
+gbif_zip <- paste0(dirname(dataDir), "/data/", gbif_download, ".zip")
+if (!file.exists(gbif_zip)) stop("GBIF plant download not found: ", gbif_zip)
+# The cache is named after the download, so a list built from an earlier
+# download is never reused (output/introduced_species.rds, without a key, is
+# the list from download 0017480-250310093411724).
+introduced_cache <- paste0("output/introduced_species_", gbif_download, ".rds")
 
 if (file.exists(introduced_cache)) {
   message("Loading cached introduced species list...")
@@ -47,6 +53,9 @@ if (file.exists(introduced_cache)) {
   em_dt <- data.table::fread(
     cmd = paste0("unzip -p '", gbif_zip, "' '*.csv'"),
     select = c("scientificName", "establishmentMeans"),
+    # quote = "" as in curatingRawPlantData.R: fields starting with an
+    # unmatched '"' otherwise make fread merge lines or stop early.
+    quote = "",
     sep = "\t"
   )
   em_dt <- em_dt[establishmentMeans != ""]
@@ -70,7 +79,10 @@ if (file.exists(introduced_cache)) {
   if (exists("wfo_lookup")) {
     wfo_dt <- data.table::as.data.table(wfo_lookup)
   } else if (file.exists(wfo_cache)) {
-    wfo_dt <- data.table::as.data.table(readRDS(wfo_cache)$lookup)
+    # wfo_data.rds holds the WFO match table (one row per input name); build
+    # the same old_name / corrected_name lookup that Stage 0 uses.
+    wfo_dt <- data.table::as.data.table(readRDS(wfo_cache))[
+      , .(old_name = spec.name.ORIG, corrected_name = scientificName)]
   } else {
     stop("WFO lookup not found — run Stage 0 first or ensure wfo_data.rds exists")
   }

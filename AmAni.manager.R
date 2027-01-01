@@ -648,7 +648,7 @@ check_status <- function(organism = NULL) {
 #   alphaRichnessMethod  - method for alpha richness estimation; default "empirical". NOT CURRENTLY IN USE
 #   
 #   ANIMAL-CELL FILTERING PARAMETERS
-#   animalFilterType     - "balanced", "strict", or "extraStrict"; controls how strictly animal occurrences/cells are filtered. "balanced (Default) will not fully respect your minimum parameters but will make sure to include sites above those minima if another filter would otherwise remove it. "strict" will only filter based on completeness (but will automatically turn off if resulting in <30 input cells). "extraStrict" does the same as "strict" but may over-filter sites resulting in little data to analyze (ignore 30 cell rule)
+#   animalFilterType     - "balanced", "strict", "extraStrict", or "NONE"; "NONE" turns off all animal-cell filtering (completeness, occurrences, richness and the outlier cutoff; min_occurrences, min_completeness, min_richness, max_richness and disable_outlier_filter are then ignored; completenessStandIn = TRUE replaces no completeness values but still flags sites without abundance data, so the sampling extension model leaves them out of its completeness predictors, listed in checklist_sites_flagged_*.csv). Otherwise controls how strictly animal occurrences/cells are filtered. "balanced (Default) will not fully respect your minimum parameters but will make sure to include sites above those minima if another filter would otherwise remove it. "strict" will only filter based on completeness (but will automatically turn off if resulting in <30 input cells). "extraStrict" does the same as "strict" but may over-filter sites resulting in little data to analyze (ignore 30 cell rule)
 #   completenessMethod   - Method for calculating completeness per grid-cell: "Chao1", "ACE", "Coverage", c("Chao1", "ACE"), or "all". The multi parameter input and "all" will keep cells passed by all the filters.
 #   completenessStandIn  - logical (Default = FALSE); set TRUE for curated datasets. Sites without abundance data (checklists, each species recorded once) take their completeness from sites of similar richness in the same dataset, favouring nearby ones. Sites used are listed in completeness_standins_*.csv. GBIF-only sites are never changed. See apply_completeness_standin().
 #   min_occurrences      - minimum occurrences per cell for "well-sampled" cells; "auto" or a number.
@@ -705,7 +705,7 @@ run_animal_model <- function(organism,
                              estimateBounds = TRUE,
                              gammaErrorType = c("full", "narrow"),
                              skipRawEndemism = TRUE,
-                             animalFilterType = c("balanced", "strict", "extraStrict"),
+                             animalFilterType = c("balanced", "strict", "extraStrict", "NONE"),
                              completenessMethod = "Chao1",
                              completenessStandIn = FALSE,
                              customOutputFolderPrefix = NULL,
@@ -803,7 +803,7 @@ run_animal_model <- function(organism,
   if (length(gammaErrorType) > 1) gammaErrorType <- gammaErrorType[1]
   if (length(animalFilterType) > 1) animalFilterType <- animalFilterType[1]
   gammaErrorType <- .amani_canonical(gammaErrorType, c("full", "narrow"), "gammaErrorType")
-  animalFilterType <- .amani_canonical(animalFilterType, c("balanced", "strict", "extraStrict"), "animalFilterType")
+  animalFilterType <- .amani_canonical(animalFilterType, c("balanced", "strict", "extraStrict", "NONE"), "animalFilterType")
 
   # simulate_ranges: logical, or "BestOnly"/"SkipUpper" in any capitalisation
   if (!is.logical(simulate_ranges)) {
@@ -843,6 +843,20 @@ run_animal_model <- function(organism,
     }
   }
   
+  # "NONE" turns off all animal-cell filtering: every cell and record is kept.
+  # min_occurrences = 0 is what makes ModelAnimal.R skip the cell filter block;
+  # the other values are set so nothing downstream reads a leftover threshold.
+  if (animalFilterType == "NONE") {
+    message("animalFilterType = 'NONE': animal-cell filtering is off ",
+            "(min_occurrences, min_completeness, min_richness, max_richness and the outlier cutoff ",
+            "are ignored).")
+    min_occurrences <- 0
+    min_completeness <- 0
+    min_richness <- 0
+    max_richness <- NULL
+    disable_outlier_filter <- TRUE
+  }
+
   # Choose entry script based on file extension
   ext <- tolower(tools::file_ext(data_file))
   script <- switch(ext,

@@ -10,7 +10,8 @@
 #   ORGANISM_TAXONOMY     classification (order, clade) + taxonomic display order
 #   ORGANISM_PHYLOPIC / PHYLOPIC_UUIDS   PhyloPic silhouettes
 #   AMANI_MAP_STYLE + .map_context() / .basemap_*()   shared map layers
-#   save_pub_fig()        writes a figure as PDF (cairo) + PNG
+#   theme_pub_tag() / tag_panel()   Nature-style part labels (a, b, c)
+#   save_pub_fig()        writes a figure as PDF (cairo) + PNG (+ SVG)
 
 # Per-session cache for the (slow to fetch) country border geometry
 .amani_pub_cache <- new.env(parent = emptyenv())
@@ -357,20 +358,40 @@ theme_amani_map <- function(...) {
     )
 }
 
+# --- Part labels ------------------------------------------------------------------
+
+# Look and position of a part label: PUB_SETTINGS$tag_size pt, bold, in the top
+# left corner of the plot, taking up no layout space of its own.
+theme_pub_tag <- function(size = PUB_SETTINGS$tag_size, family = AMANI_FONT) {
+  theme(plot.tag = element_text(size = size, face = "bold", family = family,
+                                colour = "black", hjust = 0, vjust = 1,
+                                margin = margin(0, 0, 0, 0)),
+        plot.tag.location = "plot",
+        plot.tag.position = c(0, 1))
+}
+
+# Turn a plot or patchwork into one labelled part of a composite figure.
+tag_panel <- function(plot, tag) {
+  patchwork::wrap_elements(full = plot) + labs(tag = tag) + theme_pub_tag()
+}
+
 # --- Saving ---------------------------------------------------------------------------
 
 # Save a figure as vector PDF (cairo) plus an optional 600-dpi PNG preview.
 # cairo_pdf keeps all geometry as vector paths and embeds fonts as subsets,
 # so the PDF opens directly in Inkscape: strokes remain strokes, and text
 # stays editable (Poppler maps the embedded subsets back to text on import).
-# Writes to <output_dir>/<PUB_SETTINGS$results_dir>/<filename>.<pdf|png>.
+# svg = TRUE also writes an SVG: with svglite the text stays editable (Arial);
+# without that package grDevices::svg() is used, which draws text as outlines.
+# Writes to <output_dir>/<PUB_SETTINGS$results_dir>/<filename>.<pdf|png|svg>.
 save_pub_fig <- function(plot, filename,
                          dir = file.path(PUB_SETTINGS$output_dir,
                                          PUB_SETTINGS$results_dir),
                          width = PUB_SETTINGS$fig_width_double,
                          height = NULL, units = PUB_SETTINGS$units,
                          dpi = PUB_SETTINGS$dpi,
-                         png = PUB_SETTINGS$save_png_preview) {
+                         png = PUB_SETTINGS$save_png_preview,
+                         svg = FALSE) {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   height <- height %||% (width * 0.6)  # default aspect if not given
 
@@ -389,9 +410,17 @@ save_pub_fig <- function(plot, filename,
            width = width, height = height, units = units,
            dpi = dpi, bg = "white")
   }
+  if (svg) {
+    has_svglite <- requireNamespace("svglite", quietly = TRUE)
+    if (!has_svglite)
+      message("  Package svglite is not installed: text in the SVG is drawn as outlines")
+    ggsave(file.path(dir, paste0(filename, ".svg")), plot = plot,
+           width = width, height = height, units = units, bg = "white",
+           device = if (has_svglite) svglite::svglite else grDevices::svg)
+  }
 
   message("  Wrote: ", file.path(dir, paste0(filename, ".pdf")),
-          if (png) paste0(" + .png"),
+          if (png) " + .png", if (svg) " + .svg",
           " (", width, " x ", round(height), " ", units, ")")
   invisible(file.path(dir, paste0(filename, ".pdf")))
 }

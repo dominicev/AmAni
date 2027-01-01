@@ -29,24 +29,48 @@
 ###
 ###Things to do soon:
 ### 9. Add option to remove morphotypes
-### 10. Cross-check mammal data against Tigga's recommendations
-### 11. Incorporate senstivity and uncertainty results into the main figure
 ### 23. DECIDE: use GBIF individualCount as abundance? Curated files count every individual, GBIF records count once. Suggested: not for birds or camera traps, where the counts are sightings...OUTLINED 2026-12-27, not coded: rules in 2-ModellingAnimals/notes/GBIF_filter_notes.md
 
 ### 
 ###Things to do later:
-### 1. New simulations for linear model...DONE
-### 2. Reconcile probable overestimation of gamma in empirical data and consistent underestimation of gamma in simulation...DONE
-### 3. Differentiate Chao2 completeness from Chao1 completeness in simulations (add abundances?)...DONE
+
 ### 4. Incorporate new Peru Blattodea data
-### 5. Use iChao1 instead of Chao1?...not needed (DONE)
+
 ### 6. Consider options to speed up large range simulation (i.e., parallelizing the small species ranges individually first, and then breaking up inndividual large ranges across multple cores )....i noticed that moths parallelizes but flies didn't...so maybe this can be addressed
 ### 7. Implement plant-animal correlation maximizer, and auto-filter/autofiller options
 ### 8. separate fill-ranges from buffer ranges options
 ### 9. V2: machine learning and bayesian?
-### 10. simulate taxonomic bias and incorporate fix?/quantify error
+### 10. simulate taxonomic bias and incorporate fix?/quantify error: V2
 ### 11. Add future deforestation
 ### 12. Separate out BOLD data to include analysis of just barcode OTUs
+### 13. Re-download the GBIF plant data without the ISSUE filter, then rerun everything that uses the plant data. The current download (19 March 2025, 10.15468/dl.8agw2a, key 0017480-250310093411724) unintentionally KEPT ONLY records carrying one of 11 GBIF issue flags (COORDINATE_ROUNDED, GEODETIC_DATUM_ASSUMED_WGS84, etc.), so records with none of them are missing. Same query on 2026-12-31: ~14.8M records without the flag condition vs ~11.1M with it (~25% missing, before cleaning). Also update the plant download paragraph in the manuscript Methods. (Added 2026-12-31)
+#     Settings for the new download (checked against GBIF 2027-01-01):
+#     - Issues: select NONE (ticking an issue keeps only records that have it). "Has geospatial issue" = false already removes every record with the four flags the script filters on.
+#     - Occurrence status = Detected/Present. Untick LIVING_SPECIMEN only if the non-native filter need not count those records.
+#     - Smaller polygon, covers the whole Amazon boundary by >= 0.3 degrees; ~5.9M records instead of ~14.8M:
+#       POLYGON((-44.19 -2.33,-44.44 -1.72,-51.56 5.4,-60.17 8.96,-63.14 8.96,-74.95 4.07,-78.66 0.36,-80.0 -2.88,-80.0 -5.71,-77.48 -11.8,-71.61 -17.67,-64.06 -20.79,-63.65 -20.79,-54.83 -17.14,-46.79 -9.1,-44.19 -2.82,-44.19 -2.33))
+#     - The smaller polygon can change the non-native species list (plantfiltering.R counts native/introduced tags over the whole download); compare the lists.
+#     - Update the zip name in curatingRawPlantData.R and plantfiltering.R, and move the cached output/introduced_species.rds away, or the old list is reused.
+### --- 14-23: reruns suggested by the manuscript V3.5 review, 2026-12-31. Details: ../V3.6_workfiles/review_findings.md. Do 13 and 14 first, since they change the input data ---
+### 14. Re-download arachnids (dl.ytx52r) and Orthoptera (dl.wrqh38) without the COUNTRY filter, then rerun both. It kept only BR, CO, PE, EC, GF, PA, VE, BO, so Guyana and Suriname are missing.
+### 15. DECIDE which Odonata run goes in the results, then regenerate figures, tables and totals. Now "Odonata-curated" (350 spp. before filtering; gamma 2,013-6,102). "Odonata-combined" has 782 spp. (2,422-8,666). Set in utils/pub_4_fig_gamma.R and pub_2_style.R.
+### 16. Parasitoid ratio (PUB_SETTINGS$hymenoptera_ratios, mean 12.7): it divides estimated TOTAL parasitoids by DESCRIBED non-parasitoids, then multiplies PREDICTED TOTAL ants + bees. Use a total/total ratio, carry its range (6.7-17.9) into the interval, then regenerate totals, figures and the Hymenoptera extinction numbers.
+### 17. Test (and if needed refit) the sampling-extension model on simulations passed through the same cell filters as the empirical data. It was trained only on unfiltered simulations. Report interval coverage by number of cells (unfilled plants: 68% at 8-15 cells, 80% at 16-30).
+### 18. Rerun every taxon across a range of filter thresholds and show how gamma changes. Number of cells is the strongest term in the extension model, and the filter sets it.
+### 19. Get the min/max for the all-taxa total by simulating across taxa. Summing each taxon's lower (or upper) bounds does not give an interval with known coverage. Also report the best estimate (sums to ~619,000).
+### 20. New simulated truths that break the model's assumptions (e.g., animal-plant range-size offset varying across the Amazon), since current truths use the plant range sizes the surrogate assumes.
+### 21. Extend ground-truthing to a well-known group with smaller ranges than birds. Bird tests (6-GroundTruthTesting/output/bird_test_results.csv; 3 shape parameters, unfilled plants, extension on, n = 198): median estimate 5.25x truth, minimum above truth in 90% of runs.
+### 22. DECIDED 2027-01-01: include ALL past clearing (current RAISG layer = clearing dated 2000-2020 only), then rerun stages 3 and 4.
+###     Source: MapBiomas Amazonia annual land cover maps (made by RAISG, 30 m, 1985 onward). Files: https://drive.google.com/drive/folders/1c-IC0e8G5paL0DLrlft9RqjyCylk9jbG (~0.7 GB per year; end in 2023, so probably Collection 6: confirm).
+###     Cleared = human-use class in ANY of 1985, 1990, ..., 2020 (the 2020 map alone counts regrown forest as forest). Collection 6 codes: 9, 14, 15, 18, 21, 24, 25, 30, 35.
+###     Clip to amazon_sensulatissimo_gmm_v1.shp. About 8% of the current layer lies outside it: ~417,000 km2 inside = 5.6% of the study area, not 6.1% (sampled estimate).
+###     Patch windows are 4000 x 4000 cells (~120 km). Old + new clearing may join into patches larger than that: test on Rondonia first.
+###     Then replace the hard-coded 454509.4 (4-ExtModeller/scripts/01_simulate_neutral.R and 02_simulate_clustered.R), recompute the % cleared, and simulate that % instead of doubling the results.
+### 23. Extinction sensitivity to the share of single-cell species (some are probably under-recorded, not true endemics) and to the rule that partly cleared cells can lose the whole population.
+### --- 24-26: from Dominic's comments in manuscript V3.6, 2026-12-31 ---
+### 24. On the next rerun, loosen the cell filters (min. Chao1 completeness) for most organisms.
+### 25. Rerun dung beetles (dungb_combined) without the maximum richness cutoff (79 species).
+### 26. Fig. SIM_REALISTIC (5-SensitivityTesting/scripts/8-PlotSignificantEffects.R): rename treatments to match the manuscript (S.C1-3, S.Bu1-4, S.Be1-3), and label each point in the true endemism and true richness panels with its dataset name.
 
 
 
@@ -659,7 +683,7 @@ run_animal_model("arachnids", clean = FALSE, redo = FALSE,
                  simulateNCores=coresNow,
                  disable_outlier_filter = TRUE, #I am going to shut this off for the diverse and under observed groups
                  fit_params = c("amplitude", "meanlog","sdlog" ),
-                 data_file = "data/arachnids/0013117-261118162104854_cleaned_taxaFixed.csv")
+                 data_file = "data/arachnids/0030585-261214114630708_cleaned_taxaFixed.csv")
 print("=== Completed run_animal_model: Arachnids ===")
 
 # --- Orthoptera (GBIF, zip) --- 
@@ -1154,7 +1178,8 @@ summarize_organism("Orthoptera")
 summarize_organism("dungb_combined")
 summarize_organism("dungb_curated")
 summarize_organism("dungb_curated2")
-# Publication figures (Figures 1-3): PDF + PNG in output/publication_figures/
+# Publication figures (Figures 1-3): PDF + PNG (composite Figures 1 and 3 also SVG)
+# in output/publication_figures/
 make_publication_figures()
 # make_publication_figures(figures = "fig3")   # just one figure
 

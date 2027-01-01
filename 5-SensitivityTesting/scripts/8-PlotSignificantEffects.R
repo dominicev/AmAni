@@ -349,7 +349,7 @@ if (any(d_endem$n_species_truth != d_endem$truth_species)) warning("Endemism tru
 d_endem[, x := mean_range_size_truth]
 d_org <- a[organism_group %in% c("roach", "beetle", "butterfly")]
 d_org[, x := factor(organism_group, levels = c("roach", "beetle", "butterfly"),
-                    labels = c("Roach-like", "Beetle-like", "Butterfly-like"))]
+                    labels = c("S.C", "S.Be", "S.Bu"))]   # manuscript treatment names
 
 # Sampling parameters (fewCellBlocks design: n<cells><profile>-fewCellBlocks)
 d_block <- a[test == "fewCellBlocks"]
@@ -627,8 +627,8 @@ org_endem_spec <- if (length(o_range) > 1) {
 specs_org <- c(list(
   true_rich_endem = org_rich_spec,
   organism_like = list(dd = d_org, type = "cat", title = "Organism-like\nSamples",
-                       subtitle = "(S.Cockroach, S.Beetle, S.Butterfly)",
-                       xlab = "Sampling profile modelled on"),
+                       subtitle = "(S.C, S.Be, S.Bu)",
+                       xlab = "Cockroach-, beetle- and butterfly-like"),
   n_cells       = list(dd = o_cells, type = "num", title = "Number of\nCells Sampled",
                        xlab = "Cells sampled (log scale)",
                        x_breaks = log10(c(20, 100, 300, 1000, 2000)),

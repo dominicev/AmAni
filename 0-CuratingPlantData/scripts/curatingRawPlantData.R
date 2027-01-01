@@ -22,7 +22,10 @@ library(elevatr)
 library(terra)
 library(rnaturalearth)
 
-zip_file <- file.path("data", "0017480-250310093411724.zip")
+# GBIF download of 1 January 2027, https://doi.org/10.15468/dl.z43vpq
+# (replaces 0017480-250310093411724; see data/CITATION.txt)
+zip_file <- file.path("data", "0030582-261214114630708.zip")
+if (!file.exists(zip_file)) stop("GBIF plant download not found: ", zip_file)
 
 # GBIF simple-CSV downloads are tab-delimited and unquoted despite the .csv
 # name; ~10k records have a field starting with an unmatched '"', so turn off

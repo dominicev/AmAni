@@ -78,11 +78,15 @@ PUB_SETTINGS <- list(
   dpi               = 600,
   base_font_size    = 7,           # pt, for theme_amani_pub()
   base_family       = "sans",      # Arial/Helvetica via the sans alias
+  # Part labels (a, b, c) of the composite figures. Nature: 8 pt bold, upright,
+  # lower case, no brackets or full stops.
+  tag_size          = 8,
 
   # --- Output formats -----------------------------------------------------------
   # PDF is always written (cairo_pdf: vector strokes, fonts embedded as
   # subsets) so figures open directly in Inkscape with editable text.
   # PNG is an optional preview copy for quick viewing/slides.
+  # SVG is written as well for the composite figures (Figures 1 and 3).
   save_png_preview  = TRUE,
 
   # --- Colour & map style -------------------------------------------------------

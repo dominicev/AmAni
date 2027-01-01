@@ -30,7 +30,10 @@
 #   * Animal & plant range filling (the four fill_plants x fill_animals
 #     combinations). The separate animal-filling and plant-filling panels of the
 #     earlier version are dropped: both are contained in this panel.
-#   * Filtering by animal completeness / number of cells filtered: Chao1 floors
+#   * Completeness filtering, uneven sampling: only samples whose completeness varies
+#     strongly between cells (het_min_sd), each from its unfiltered run through the
+#     Chao1 floors; the main figure pools these over all tests, organism-like included.
+#   * Number of cells filtered (all sweep samples): Chao1 floors
 #     (0.3, 0.5, 0.7, 0.9) applied to cells with enough records (completeness
 #     sweep of AmAni.testParamsSim.R).
 #   Row 2, fitted range-size distribution (baseline settings, both fill_plants
@@ -54,8 +57,7 @@
 #
 # Every panel is down-sampled to equal numbers along its x axis
 # (utils/balanceSamples.R, as in 8-PlotSignificantEffects.R): categories to the
-# smallest one, the completeness floors to the samples that have a result at every
-# floor, measured variables to the same number in each of five equal-width bins.
+# smallest one (the completeness-filter panel is not down-sampled), measured variables to the same number in each of five equal-width bins.
 #
 # Two sample sets, each drawn as its own figure (sample_sets below):
 #   main           every simulation test EXCEPT the organism-like samples
@@ -287,6 +289,41 @@ lm_panel <- function(dd, title, xlab, key, ctx, x_ref = NULL) {
   list(plot = p, stats = fs$stats)
 }
 
+#' Completeness-filter panel: one line per sample, from unfiltered to the strictest floor
+#'
+#' The trend is fitted within samples (one intercept per sample), so samples that
+#' drop out at strict floors do not bend it. R2 is the within-sample share explained.
+#'
+#' @inheritParams box_panel
+#' @return list(plot, stats).
+filter_panel <- function(dd, title, xlab, key, ctx) {
+  m0 <- lm(y ~ input_file, data = dd)
+  m1 <- lm(y ~ input_file + x, data = dd)
+  an <- anova(m0, m1)
+  slope <- coef(m1)[["x"]]
+  r2    <- 1 - deviance(m1) / deviance(m0)
+  st <- data.table(dv = ctx$dv, panel = key, type = "lm within sample", n = nrow(dd), fill_plants = "FALSE",
+                   eta2 = r2, F_value = an$F[2], p_value = an[["Pr(>F)"]][2], slope = slope, r2 = r2)
+  lab <- sprintf("Not filled, within sample: slope = %s,  R2 = %.3f,  p = %s\nsamples per level: %s", signif(slope, 3), r2,
+                 format(st$p_value, digits = 2), paste(dd[, .N, keyby = x]$N, collapse = " / "))
+  tr <- data.table(x = range(dd$x))
+  tr[, y := mean(dd[, mean(y) - slope * mean(x), by = input_file]$V1) + slope * x]
+  x_br <- sort(unique(dd$x))
+  pf <- point_fill(ctx$signed)
+  p <- ggplot(dd, aes(x, y)) + panel_base(ctx, x_br) +
+    geom_line(aes(group = input_file), colour = "grey25", linewidth = 0.3, alpha = 0.55) +
+    geom_point(aes(fill = .data[[pf$var]], shape = fp_run, colour = fp_run), size = 1.6, stroke = 0.4, alpha = 0.8) +
+    geom_line(data = tr, colour = fp_edge[["FALSE"]], linewidth = 1.9) +
+    geom_line(data = tr, colour = fp_line[["FALSE"]], linewidth = 1) +
+    annotate("label", x = -Inf, y = Inf, hjust = 0, vjust = 1, size = 2.4, label.size = 0,
+             fill = adjustcolor("white", 0.6), label = lab, lineheight = 1) +
+    pf$scales + fp_shape + scale_y_continuous(breaks = inner_breaks(ctx$y_lim)) +
+    scale_x_continuous(breaks = x_br, labels = c("Unfiltered", x_br[-1])) +
+    coord_cartesian(ylim = ctx$y_lim, expand = FALSE, xlim = range(x_br) + c(-0.09, 0.05)) +
+    labs(title = title, x = xlab) + panel_theme
+  list(plot = p, stats = st)
+}
+
 # ── Sample sets ─────────────────────────────────────────────────────────────────
 # main          every simulation test EXCEPT the organism-like samples
 # organism_like roach-, beetle- and butterfly-like samples only (10 designs x 4
@@ -297,6 +334,30 @@ sample_sets <- list(
                        caption = "All simulation tests except\nthe organism-like samples, down-sampled to equal numbers along each x axis"),
   organism_like = list(rows = d_all$organism_group %in% org_groups, file_tag = "organism_like_",
                        caption = "Organism-like samples only\n(roach-, beetle- and butterfly-like), down-sampled to equal numbers along each x axis"))
+
+# Heterogeneously sampled data: SD over cells of the true per-cell completeness
+# (observed / true species) above this. The completeness-filter panel uses only
+# these samples: where every cell is nearly complete, a floor removes next to nothing.
+het_min_sd <- 0.15
+
+#' Completeness-filter panel data: heterogeneous samples, unfiltered and filtered
+#'
+#' x = 0 is the unfiltered run of the same sample (baseline settings); the other x
+#' are the Chao1 floors. Not balanced over x: a sample without a result at a strict
+#' floor (no cell left) stays in, and the fit is made within samples instead
+#' (filter_panel()). A floor also drops cells under completeness_floor_min_records.
+#'
+#' @param data data.table of results.
+#' @param verbose Logical. Default TRUE.
+#' @return data.table with x.
+filter_panel_data <- function(data, verbose = TRUE) {
+  d_filt <- data[!is.na(completeness_floor) & comp_sd_true > het_min_sd][, x := completeness_floor]
+  d_unf  <- balance_focal(data, character(0), verbose)[input_file %in% d_filt$input_file][, x := 0]
+  stopifnot(!anyDuplicated(d_unf$input_file), all(d_filt$input_file %in% d_unf$input_file))
+  if (verbose) message("    [filter] ", nrow(d_unf), " heterogeneous samples; with a result per floor: ",
+                       paste(d_filt[, .N, keyby = x][, paste(x, N, sep = " = ")], collapse = ", "))
+  rbind(d_unf, d_filt)
+}
 
 #' Panel data of one sample set (identical for both DV versions)
 #'
@@ -319,7 +380,6 @@ build_panel_data <- function(set_name, verbose = TRUE) {
   # Baseline settings, both fill_plants levels, paired by sample
   d_base_fp <- pair_samples(balance_focal(d_set, "fill_plants", verbose)[, x := input_file], verbose = verbose)
   pd <- list(fi = pair_samples(d_fi, by_x = TRUE, verbose),
-       floor = copy(d_sweep)[, x := completeness_floor],
        nfilt = copy(d_sweep)[, x := n_cells_filtered],
        stage = copy(d_base_fp)[, x := factor(fifelse(grepl("^active", delta_meanlog_status),
                                                      "Fitted", "Plant value\n(not estimable)"),
@@ -329,13 +389,14 @@ build_panel_data <- function(set_name, verbose = TRUE) {
   # Equal numbers along the x axis; features = sample characteristics, not the error
   features <- c("n_grid_cells", "trueSpeciesRichness", "prop_species", "evenness_num", "log_records",
                 "log_range", "chao2_completeness", "comp_mean", "comp_sd")
-  rules <- list(fi = list(by = "level", strata = "input_file"), floor = list(by = "level", strata = "input_file"),
+  rules <- list(fi = list(by = "level", strata = "input_file"), 
                 stage = list(by = "level"))
   specs <- lapply(pd, function(dd) list(type = "num", dd = copy(dd)[, `:=`(
     evenness_num = as.numeric(sampling_evenness), log_records = log(total_observations),
     log_range = log(sample_mean_range_size))]))
   specs <- balance_specs(specs, rules, "input_file", features, verbose)
   out <- lapply(specs, `[[`, "dd")
+  out$floor <- filter_panel_data(if (set_name == "main") d_all else d_set, verbose)  # main: every heterogeneous sample
   setattr(out, "balance", cbind(sample_set = set_name, balance_table(specs)))
   out
 }
@@ -417,7 +478,7 @@ plot_parameter_effects <- function(dv_name, set_name, pd, verbose = TRUE) {
 
   panels <- list(
     box_panel(set_y(pd$fi),    "Animal & Plant\nRange Filling", "Range filling combinations", "fill_interaction", ctx),
-    lm_panel(set_y(pd$floor),  "Filtering by\nAnimal Completeness", "Chao1 completeness floor", "completeness_floor", ctx),
+    filter_panel(set_y(pd$floor), "Completeness Filtering,\nUneven Sampling", "Chao1 completeness floor", "completeness_floor", ctx),
     lm_panel(set_y(pd$nfilt),  "Number of\nAnimal Cells Filtered", "log(number of cells filtered)", "n_cells_filtered", ctx),
     box_panel(set_y(pd$stage), "Animal Range-size\nMean Fitted", "Animal meanlog", "fit_stage", ctx),
     lm_panel(set_y(pd$dml),    "Shift in\nRange-size Mean", "Animal - plant meanlog", "delta_meanlog", ctx, x_ref = 0),
@@ -425,7 +486,10 @@ plot_parameter_effects <- function(dv_name, set_name, pd, verbose = TRUE) {
 
   # ── Legend + caption (strip below the panels) ──
   leg_plot <- fill_legend_plot(dv_spec$signed)
-  slot <- legend_strip(leg_plot, gsub("\n", " ", set$caption, fixed = TRUE))
+  slot <- legend_strip(leg_plot, paste0(gsub("\n", " ", set$caption, fixed = TRUE),
+    "\nCompleteness filtering: the ", uniqueN(pd$floor$input_file), " unevenly sampled ",
+    if (set_name == "main") "samples of all tests, organism-like included" else "organism-like samples",
+    " (SD of true cell completeness > ", het_min_sd, "), one line per sample, not down-sampled"))
 
   # ── Assemble: row header, then three panels with the y label on the left ──
   grobs <- lapply(panels, function(pn) ggplotGrob(pn$plot))

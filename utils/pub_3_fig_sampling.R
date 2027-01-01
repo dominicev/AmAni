@@ -16,6 +16,8 @@
 #   Retention violins (PhyloPic silhouettes)
 #     fig_sampling_retention()       % and number of records/cells/species kept
 #     fig_cell_distributions()       per-cell completeness/richness before vs after
+#   Composite
+#     fig_sampling_composite()       Figure 1: both violins over both labelled maps
 
 # =============================================================================
 # Retained-cell maps
@@ -132,6 +134,8 @@ fig_retained_cells_3d <- function(retained,
                                     "Yasuni National Park" = c(17793, 17617, 17442, 17792),
                                     "Rio Urubu State Forest + BDFFP" = c(16292, 16290)),
                                   label_names = TRUE,  # TRUE: "rank. name" instead of rank only
+                                  label_text = TRUE,   # FALSE: leader lines only, for text added
+                                                       # later at the returned positions
                                   label_size = 2,
                                   label_lift = 4,      # label height above column, in organisms
                                   # labels this close (matrix px) to an earlier one stack;
@@ -232,10 +236,15 @@ fig_retained_cells_3d <- function(retained,
     ents$z <- ents$h + label_lift + label_step * near
 
     zs <- 1 / height_per_organism
+    # Top of each leader line as a fraction of the image (x from the left, y
+    # from the bottom)
+    top <- rgl::rgl.user2window(ents$ax - nrow(height_mat) / 2, (ents$z + 3) / zs,
+                                ents$ay - ncol(height_mat) / 2)
+    ents$img_x <- top[, 1]; ents$img_y <- top[, 2]
     for (i in seq_len(nrow(ents))) {
       # Text only (alpha = 0 hides rayshader's line, which depth-tests away
       # behind neighbouring columns); leader lines are drawn below instead
-      rayshader::render_label(height_mat, 
+      if (label_text) rayshader::render_label(height_mat,
                               text = if (ents$left[i]) paste0(ents$text[i], "  ") else paste0("  ", ents$text[i]),
                               x = ents$ax[i], y = ents$ay[i],
                               z = ents$z[i], zscale = zs, relativez = FALSE,
@@ -276,7 +285,12 @@ fig_retained_cells_3d <- function(retained,
     ggsave(sub("\\.png$", "_legend.png", file), legend_gg,
            width = 2.2, height = 4.5, dpi = 300, bg = "white")
   }
-  invisible(file)
+  # Labelled sites (rank(s), name, position in the image), for numbers and a
+  # key drawn outside rayshader
+  invisible(list(file = file,
+                 sites = if (labels) dplyr::transmute(
+                   ents, rank = ranks, img_x, img_y,
+                   site_name = sub("^[0-9]+\\. ", "", name))))
 }
 
 # --- Site labels -------------------------------------------------------------------
@@ -355,9 +369,22 @@ label_retained_cells <- function(plot, cell_stats, n_next = 8,
                                  key_wrap = 40,          # characters per key line
                                  widths = c(2.15, 1)) {  # map : key
   lab <- .label_table(cell_stats, n_next, sites)
+  map <- .number_sites(plot, lab, family, number_size)
+  key_plot <- .site_key(
+    lab, family, key_size, key_wrap,
+    title = "Sites, ranked by plant completeness\nx richness x organisms retaining cell")
 
+  map + key_plot +
+    plot_layout(widths = widths) +
+    plot_annotation(title = plot$labels$title, subtitle = plot$labels$subtitle,
+                    theme = theme_amani_map())
+}
+
+# Rank numbers on a retained-cell map (`lab` from .label_table()), legends below.
+.number_sites <- function(plot, lab, family = AMANI_FONT, number_size = 2.6,
+                          bar_mm = 28) {
   # White halo instead of boxes, so the numbers hide as few cells as possible
-  map <- plot +
+  plot +
     ggrepel::geom_text_repel(
       data = lab, aes(X, Y, label = rank), family = family, fontface = "bold",
       size = number_size, colour = "black", bg.colour = "white", bg.r = 0.18,
@@ -366,31 +393,39 @@ label_retained_cells <- function(plot, cell_stats, n_next = 8,
       max.time = 5, max.iter = 1e5, seed = 13, inherit.aes = FALSE) +
     labs(title = NULL, subtitle = NULL) +
     guides(fill = guide_colourbar(theme = theme(
-      legend.key.width = grid::unit(28, "mm")))) +
+      legend.key.width = grid::unit(bar_mm, "mm")))) +
     theme(legend.position = "bottom")
+}
 
-  # Key: one entry per site, long names wrapped; y counts text lines downwards
+# Key to the site numbers: one entry per row of `lab` (rank, site_name), long
+# names wrapped at `wrap` characters, filled column by column. y counts text
+# lines downwards.
+.site_key <- function(lab, family = AMANI_FONT, size = 2.3, wrap = 40,
+                      title = NULL, ncol = 1, rank_width = 0.09,
+                      min_lines = 0) {   # leave room for this many lines, so that
+                                         # keys of different length match
   key <- lab |>
-    dplyr::mutate(name = stringr::str_wrap(site_name, key_wrap),
+    dplyr::mutate(name = stringr::str_wrap(site_name, wrap),
                   n_lines = stringr::str_count(name, "\n") + 1,
-                  y = -(cumsum(n_lines + 0.55) - n_lines))
-  key_plot <- ggplot(key) +
-    geom_text(aes(x = 0, y = y, label = rank), hjust = 1, vjust = 1,
-              family = family, fontface = "bold", size = key_size) +
-    geom_text(aes(x = 0.04, y = y, label = name), hjust = 0, vjust = 1,
-              family = family, size = key_size, lineheight = 0.95) +
-    scale_x_continuous(limits = c(-0.09, 1), expand = c(0, 0)) +
-    scale_y_continuous(expand = expansion(add = c(1.5, 0.5))) +
+                  # columns balanced on lines of text, not on number of sites
+                  col = pmin(floor((cumsum(n_lines) - n_lines) /
+                                     (sum(n_lines) / ncol)), ncol - 1)) |>
+    dplyr::mutate(.by = col, y = -(cumsum(n_lines + 0.55) - n_lines))
+  y_low <- min(key$y - key$n_lines, -min_lines)
+  col_step <- 1 + rank_width
+  ggplot(key) +
+    geom_text(aes(x = col * col_step, y = y, label = rank), hjust = 1, vjust = 1,
+              family = family, fontface = "bold", size = size) +
+    geom_text(aes(x = col * col_step + 0.04, y = y, label = name), hjust = 0, vjust = 1,
+              family = family, size = size, lineheight = 0.95) +
+    scale_x_continuous(limits = c(-rank_width, ncol * col_step - rank_width),
+                       expand = c(0, 0)) +
+    scale_y_continuous(limits = c(y_low, 0), expand = expansion(add = c(0.5, 0))) +
     coord_cartesian(clip = "off") +
-    labs(title = "Sites, ranked by plant completeness\nx richness x organisms retaining cell") +
+    labs(title = title) +
     theme_void(base_family = family) +
     theme(plot.title = element_text(size = 7, face = "bold", hjust = 0,
                                     margin = margin(b = 3)))
-
-  map + key_plot +
-    plot_layout(widths = widths) +
-    plot_annotation(title = plot$labels$title, subtitle = plot$labels$subtitle,
-                    theme = theme_amani_map())
 }
 
 # Parks, reserves and field stations at the highlighted grid cells.
@@ -570,7 +605,11 @@ fig_cell_distributions <- function(pub,
                                    violin_width = 0.8,
                                    violin_alpha = 0.65,     # Before (front) transparency
                                    silhouette_alpha = 0.9,
-                                   silhouette_height = 0.06) {
+                                   silhouette_height = 0.06,
+                                   # TRUE: panels one above the other for a narrow
+                                   # column, organism names once, cell counts
+                                   # turned upright, no caption
+                                   stacked = FALSE) {
   # Restrict to organisms in pub: their empty factor slots would otherwise
   # push the violins and top-axis silhouettes out of alignment.
   lvls <- organism_levels(pub)
@@ -619,8 +658,9 @@ fig_cell_distributions <- function(pub,
     # N cells per column, stacked and centred under the violins: Before (all
     # cells) in grey on top, After (retained) beneath in the taxon-group
     # colour of the retained violin
-    y_before <- min(d$value) - 0.05 * yrange
-    y_after  <- min(d$value) - 0.10 * yrange
+    y_before <- min(d$value) - (if (stacked) 0.13 else 0.05) * yrange
+    y_after  <- min(d$value) - (if (stacked) 0.33 else 0.10) * yrange
+    n_angle  <- if (stacked) 90 else 0
     n_cells <- d |>
       count(organism, taxon_group, stage, name = "n") |>
       mutate(label = as.character(n))
@@ -639,25 +679,35 @@ fig_cell_distributions <- function(pub,
                     alpha = silhouette_alpha) +
       geom_text(data = filter(n_cells, stage == "Before"),
                 aes(x = organism, y = y_before, label = label),
-                inherit.aes = FALSE, size = 1.7, colour = "grey40") +
+                inherit.aes = FALSE, size = 1.7, colour = "grey40", angle = n_angle) +
       geom_text(data = filter(n_cells, stage == "After"),
                 aes(x = organism, y = y_after, label = label,
                     colour = taxon_group),
-                inherit.aes = FALSE, size = 1.7) +
+                inherit.aes = FALSE, size = 1.7, angle = n_angle) +
       scale_fill_taxon(name = NULL) +
       scale_color_taxon(name = NULL) +
       labs(x = NULL, y = ylab) +
       theme_amani_pub() +
       theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
-      scale_y_continuous(expand = expansion(mult = c(0.15, 0.14)),
+      scale_y_continuous(expand = expansion(mult = c(if (stacked) 0.08 else 0.15, 0.14)),
+                         breaks = \(lims) (\(b) b[b >= 0])(scales::extended_breaks()(lims)),
                          minor_breaks = minor_breaks,
                          guide = guide_axis(minor.ticks = !is.null(minor_breaks)))
   }
 
   # Minor ticks every 5% of the completeness scale; richness left at defaults
-  panel("animal_completeness", "Chao1 completeness per cell",
-        minor_breaks = \(lims) seq(0, 1, 0.05)) +
-    panel("animal_richness", "Species richness per cell") +
+  p_comp <- panel("animal_completeness", "Chao1 completeness per cell",
+                  minor_breaks = \(lims) seq(0, 1, 0.05))
+  p_rich <- panel("animal_richness", "Species richness per cell")
+
+  if (stacked)
+    return(p_comp + labs(y = "Chao1 completeness\nper cell") +
+             theme(axis.text.x = element_blank(), axis.ticks.x = element_blank()) +
+             p_rich + labs(y = "Species richness\nper cell") +
+             plot_layout(ncol = 1, guides = "collect") &
+             theme(legend.position = "bottom"))
+
+  p_comp + p_rich +
     plot_layout(guides = "collect") +
     plot_annotation(
       caption = paste0(
@@ -673,4 +723,92 @@ fig_cell_distributions <- function(pub,
                  paste(no_cells, collapse = ", "), ".")
         else "")) &
     theme(legend.position = "bottom")
+}
+
+# =============================================================================
+# Figure 1 composite
+# =============================================================================
+
+# Crop the white margin off an RGB(A) image array, leaving `pad` pixels. The
+# rows and columns kept are attached as attributes.
+.crop_white <- function(img, pad = 10) {
+  ink <- apply(img[, , 1:3] < 0.985, c(1, 2), any)
+  rows <- range(which(rowSums(ink) > 0)); cols <- range(which(colSums(ink) > 0))
+  rows <- c(max(rows[1] - pad, 1), min(rows[2] + pad, nrow(ink)))
+  cols <- c(max(cols[1] - pad, 1), min(cols[2] + pad, ncol(ink)))
+  structure(img[rows[1]:rows[2], cols[1]:cols[2], , drop = FALSE],
+            rows = rows, cols = cols)
+}
+
+# 3D map as a ggplot: the rendered image, site numbers at the tops of their
+# leader lines (`sites` from fig_retained_cells_3d()) and the colour legend
+# beneath. The numbers are real text, so they stay sharp and editable.
+.map_3d_panel <- function(png_file, cell_stats, sites, bar_mm = 22,
+                          number_size = 2.1, family = AMANI_FONT) {
+  full <- png::readPNG(png_file)
+  img <- .crop_white(full)
+  rows <- attr(img, "rows"); cols <- attr(img, "cols")
+  sites <- dplyr::mutate(sites, x = img_x * ncol(full) - cols[1],
+                         y = img_y * nrow(full) - (nrow(full) - rows[2]))
+  w <- ncol(img); h <- nrow(img)
+  ggplot(cell_stats, aes(w / 2, h / 2, colour = plant_complete_richness)) +
+    geom_point(alpha = 0) +
+    annotation_raster(img, 0, w, 0, h, interpolate = TRUE) +
+    ggrepel::geom_text_repel(
+      data = sites, aes(x, y, label = rank), inherit.aes = FALSE, family = family,
+      fontface = "bold", size = number_size, bg.colour = "white", bg.r = 0.18,
+      force = 0, nudge_y = 0.02 * h, min.segment.length = Inf, max.overlaps = Inf,
+      seed = 13) +
+    scale_color_richness(name = "Plant completeness x richness\n(column height = organisms retaining cell)",
+                         begin = AMANI_MAP_STYLE$richness_begin, trans = "log10",
+                         breaks = scales::breaks_log(4)) +
+    coord_fixed(xlim = c(0, w), ylim = c(0, h), expand = FALSE, clip = "off") +
+    guides(colour = guide_colourbar(theme = theme(
+      legend.key.width = grid::unit(bar_mm, "mm")))) +
+    theme_amani_map() +
+    theme(legend.position = "bottom", legend.title.position = "top")
+}
+
+# Figure 1, 2 x 2: a (records, cells and species retained) | b (cells before and
+# after filtering) over c (2D map) | d (3D map). Each map has its own site key
+# because the two maps rank the sites differently. The 3D map is rendered again
+# with numbers only: at half page width the names in the stand-alone image are
+# too small to read. Sizes are set for a figure
+# 183 mm wide and about 235 mm tall (see make_publication_figures()).
+fig_sampling_composite <- function(pub, retained,
+                                   raw_completeness = collect_plant_completeness_raw(),
+                                   cells = collect_cell_distributions(),
+                                   key_size = 1.8,      # 5 pt, Nature's minimum
+                                   key_wrap = 38,
+                                   heights = c(1, 1.15)) {
+  stats <- retained_cell_stats(retained, raw_completeness)
+
+  a <- fig_sampling_retention(pub, height_pct = 4, height_log = 0.13)
+  b <- fig_cell_distributions(pub, cells = cells, stacked = TRUE,
+                              silhouette_height = 0.08)
+
+  lab <- .label_table(stats)
+  map_2d <- .number_sites(fig_retained_cells_combined(retained, raw_completeness),
+                          lab, number_size = 2.1, bar_mm = 18) +
+    theme(legend.title.position = "top", panel.grid.major = element_blank())
+
+  file_3d <- tempfile(fileext = ".png")
+  on.exit(unlink(c(file_3d, sub("\\.png$", "_legend.png", file_3d))), add = TRUE)
+  res_3d <- fig_retained_cells_3d(retained, raw_completeness, file = file_3d,
+                                  labels = TRUE, label_text = FALSE)
+  map_3d <- .map_3d_panel(file_3d, stats, res_3d$sites) +
+    theme(panel.grid.major = element_blank())
+
+  key <- function(lab, title, ...)
+    .site_key(lab, size = key_size, wrap = key_wrap, ncol = 2, title = title,
+              min_lines = 17, ...) +
+      theme(plot.title = element_text(size = 5.5))
+  with_key <- function(map, key) map / key + plot_layout(heights = c(1.9, 1))
+  c <- with_key(map_2d, key(lab, "Sites ranked by plant completeness x richness x organisms retaining cell"))
+  d <- with_key(map_3d, key(res_3d$sites, "Sites ranked by plant completeness x richness",
+                            rank_width = 0.17))
+
+  wrap_plots(tag_panel(a, "a"), tag_panel(b, "b"),
+             tag_panel(c, "c"), tag_panel(d, "d"),
+             ncol = 2, heights = heights)
 }
