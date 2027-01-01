@@ -43,3 +43,20 @@
 /2-ModellingAnimals/archive/ants_bees_pre_cleanGBIF_20261125/
 /2-ModellingAnimals/archive/gbif_cleaned_pre_centroid_20261223/
 /output_plantFillTest/
+
+# Top-level archive of old code and notes
+/archive/
+
+# Ground-truth testing (kept locally)
+/6-GroundTruthTesting/
+
+# AI assistant folders, plans and notes
+.positai/
+.posit/
+.claude/
+[Aa][Gg][Ee][Nn][Tt][Ss].md
+/2-ModellingAnimals/notes/
+/3-ExtPredictor/docs/
+/4-ExtModeller/NOTES_TO_ADDRESS.txt
+/4-ExtModeller/scripts/utils/OPTION3_PLAN.md
+/5-SensitivityTesting/results/sens_20261223_assessment/final_comparison.md
