@@ -1,0 +1,73 @@
+sample_set,panel,balance_by,fill_plants,unit,group,n_before,n_after
+main,fi,level,both,sample,None,295,295
+main,fi,level,both,sample,Animals,295,295
+main,fi,level,both,sample,Plants,295,295
+main,fi,level,both,sample,"Animals
+& Plants",295,295
+main,nfilt,bin,NA,run,"[-4.62,-1.83]",39,23
+main,nfilt,bin,NA,run,"(-1.83,0.945]",46,23
+main,nfilt,bin,NA,run,"(0.945,3.72]",76,23
+main,nfilt,bin,NA,run,"(3.72,6.49]",32,23
+main,nfilt,bin,NA,run,"(6.49,9.28]",23,23
+main,stage,level,FALSE,sample,Fitted,293,5
+main,stage,level,FALSE,sample,"Plant value
+(not estimable)",2,2
+main,stage,level,TRUE,sample,Fitted,278,17
+main,stage,level,TRUE,sample,"Plant value
+(not estimable)",17,17
+main,dml,bin,FALSE,sample,"[-3.38,-2.1]",9,9
+main,dml,bin,FALSE,sample,"(-2.1,-0.828]",40,15
+main,dml,bin,FALSE,sample,"(-0.828,0.442]",219,15
+main,dml,bin,FALSE,sample,"(0.442,1.71]",24,15
+main,dml,bin,FALSE,sample,"(1.71,2.99]",3,3
+main,dml,bin,TRUE,sample,"[-7.72,-5.83]",1,1
+main,dml,bin,TRUE,sample,"(-5.83,-3.95]",4,4
+main,dml,bin,TRUE,sample,"(-3.95,-2.07]",76,15
+main,dml,bin,TRUE,sample,"(-2.07,-0.192]",176,15
+main,dml,bin,TRUE,sample,"(-0.192,1.7]",38,15
+main,rsd,bin,FALSE,sample,"[0.371,0.876]",62,15
+main,rsd,bin,FALSE,sample,"(0.876,1.38]",204,15
+main,rsd,bin,FALSE,sample,"(1.38,1.88]",21,15
+main,rsd,bin,FALSE,sample,"(1.88,2.38]",7,7
+main,rsd,bin,FALSE,sample,"(2.38,2.89]",1,1
+main,rsd,bin,TRUE,sample,"[0.153,0.481]",97,15
+main,rsd,bin,TRUE,sample,"(0.481,0.808]",43,15
+main,rsd,bin,TRUE,sample,"(0.808,1.13]",138,15
+main,rsd,bin,TRUE,sample,"(1.13,1.46]",14,14
+main,rsd,bin,TRUE,sample,"(1.46,1.79]",3,3
+organism_like,fi,level,both,sample,None,320,320
+organism_like,fi,level,both,sample,Animals,320,320
+organism_like,fi,level,both,sample,Plants,320,320
+organism_like,fi,level,both,sample,"Animals
+& Plants",320,320
+organism_like,nfilt,bin,NA,run,"[-4.62,-2.16]",6,6
+organism_like,nfilt,bin,NA,run,"(-2.16,0.276]",5,5
+organism_like,nfilt,bin,NA,run,"(0.276,2.72]",23,7
+organism_like,nfilt,bin,NA,run,"(2.72,5.16]",9,7
+organism_like,nfilt,bin,NA,run,"(5.16,7.61]",96,7
+organism_like,stage,level,FALSE,sample,Fitted,298,22
+organism_like,stage,level,FALSE,sample,"Plant value
+(not estimable)",22,22
+organism_like,stage,level,TRUE,sample,Fitted,298,22
+organism_like,stage,level,TRUE,sample,"Plant value
+(not estimable)",22,22
+organism_like,dml,bin,FALSE,sample,"[-3.69,-2.27]",32,16
+organism_like,dml,bin,FALSE,sample,"(-2.27,-0.863]",77,16
+organism_like,dml,bin,FALSE,sample,"(-0.863,0.547]",177,16
+organism_like,dml,bin,FALSE,sample,"(0.547,1.96]",30,16
+organism_like,dml,bin,FALSE,sample,"(1.96,3.38]",4,4
+organism_like,dml,bin,TRUE,sample,"[-5.95,-4.68]",13,13
+organism_like,dml,bin,TRUE,sample,"(-4.68,-3.41]",44,16
+organism_like,dml,bin,TRUE,sample,"(-3.41,-2.14]",87,16
+organism_like,dml,bin,TRUE,sample,"(-2.14,-0.876]",119,16
+organism_like,dml,bin,TRUE,sample,"(-0.876,0.397]",57,16
+organism_like,rsd,bin,FALSE,sample,"[0.375,0.768]",111,16
+organism_like,rsd,bin,FALSE,sample,"(0.768,1.16]",180,16
+organism_like,rsd,bin,FALSE,sample,"(1.16,1.55]",14,14
+organism_like,rsd,bin,FALSE,sample,"(1.55,1.94]",10,10
+organism_like,rsd,bin,FALSE,sample,"(1.94,2.34]",5,5
+organism_like,rsd,bin,TRUE,sample,"[0.196,0.465]",43,16
+organism_like,rsd,bin,TRUE,sample,"(0.465,0.733]",46,16
+organism_like,rsd,bin,TRUE,sample,"(0.733,1]",221,16
+organism_like,rsd,bin,TRUE,sample,"(1,1.27]",4,4
+organism_like,rsd,bin,TRUE,sample,"(1.27,1.54]",6,6

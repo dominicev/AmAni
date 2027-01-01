@@ -1,0 +1,15 @@
+rangeSize_accuracy_bySampling_mean
+Error of the reconstructed range sizes against sampling effort. Only the mean range size fitted. Points: one simulated sample each, from 8 simulated faunas. Lines: linear fit within faunas, drawn where significant (* q < 0.05, corrected for all tests in the figure). r: correlation within faunas. Dashed line: exact.
+Not significantly correlated (panels left out): none.
+Only runs in which the parameter could be estimated: 583 of 607 samples with unfilled and 568 of 607 with filled plant ranges. True ranges are on the unfilled scale: compare trends, not levels, between the two. Sampling factors vary together across the simulated designs, so the panels are not independent tests. The S.D. is kept at the plant value; reconstructed spread and skewness change only through the 1-cell minimum and the grid-size maximum.
+
+rangeSize_accuracy_bySampling_SD
+Error of the reconstructed range sizes against sampling effort. Only the S.D. of range size fitted. Points: one simulated sample each, from 8 simulated faunas. Lines: linear fit within faunas, drawn where significant (* q < 0.05, corrected for all tests in the figure). r: correlation within faunas. Dashed line: exact.
+Not significantly correlated (panels left out): Mean - records per cell, mean cell completeness, regional completeness; Skewness - records per cell, regional completeness; Widespread species - records per cell; Whole distribution - cell completeness variation, sampling evenness.
+Only runs in which the parameter could be estimated: 573 of 607 samples with unfilled and 302 of 607 with filled plant ranges. True ranges are on the unfilled scale: compare trends, not levels, between the two. Sampling factors vary together across the simulated designs, so the panels are not independent tests. The mean is kept at the plant value; the reconstructed mean changes only through the 1-cell minimum and the grid-size maximum.
+
+rangeSize_accuracy_bySampling_meanSD
+Error of the reconstructed range sizes against sampling effort. Mean and S.D. of range size fitted together. Points: one simulated sample each, from 8 simulated faunas. Lines: linear fit within faunas, drawn where significant (* q < 0.05, corrected for all tests in the figure). r: correlation within faunas. Dashed line: exact.
+Not significantly correlated (panels left out): Skewness - mean cell completeness, regional completeness; Widespread species - regional completeness; Whole distribution - records per cell, sampling evenness, spatial clustering.
+Only runs in which both parameters could be estimated: 412 of 607 samples with unfilled and 278 of 607 with filled plant ranges. True ranges are on the unfilled scale: compare trends, not levels, between the two. Sampling factors vary together across the simulated designs, so the panels are not independent tests.
+
